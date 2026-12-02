@@ -1,5 +1,5 @@
 // SID 메모 - 메인 프로세스: 트레이, 메모별 창(스티커), 관리 창, 단축키, 자동 실행
-const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell } = require('electron');
+const { app, BaseWindow, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./store');
@@ -92,6 +92,12 @@ function checkUpdate(manual) {
 }
 function installUpdate() { if (upd.state !== 'ready') return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
 
+// 보이지 않는 '주인 창': 윈도우는 주인 창이 있는(owned) 창을 작업표시줄에 올리지 않음. 화면 내용이 없어 프로세스를 만들지 않음
+let owner = null;
+function getOwner() {
+  if (!owner || owner.isDestroyed()) owner = new BaseWindow({ show: false, width: 1, height: 1, x: -100, y: -100, frame: false, skipTaskbar: true, focusable: false, resizable: false, minimizable: false });
+  return owner;
+}
 // 작업표시줄에 안 뜨게: 윈도우는 숨긴 창을 띄우거나 포커스를 줄 때 이 설정을 풀어 버리는 경우가 있어 다시 걸어 줌
 function noTaskbar(w) {
   const apply = () => { if (!w.isDestroyed()) w.setSkipTaskbar(true); };
@@ -148,7 +154,7 @@ function openSticky(id, focus) {
   w = new BrowserWindow({
     ...b, minWidth: 200, minHeight: 140, frame: false, resizable: true, skipTaskbar: true, show: false,
     alwaysOnTop: !!settings.onTop, title: n.title || 'SID 메모', icon: ICON, backgroundColor: '#fff7d1',
-    maximizable: false, fullscreenable: false, webPreferences: webPrefs
+    maximizable: false, fullscreenable: false, parent: getOwner(), webPreferences: webPrefs
   });
   w.__memo = true; w.__id = id;
   noTaskbar(w);
