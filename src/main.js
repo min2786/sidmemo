@@ -92,12 +92,23 @@ function checkUpdate(manual) {
 }
 function installUpdate() { if (upd.state !== 'ready') return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
 
+// 작업표시줄에 안 뜨게: 윈도우는 숨긴 창을 띄우거나 포커스를 줄 때 이 설정을 풀어 버리는 경우가 있어 다시 걸어 줌
+function noTaskbar(w) {
+  const apply = () => { if (!w.isDestroyed()) w.setSkipTaskbar(true); };
+  apply();
+  w.on('show', () => { apply(); setTimeout(apply, 60); });
+  w.on('focus', apply);
+  w.on('restore', apply);
+}
+
 // ---------- 관리 창 ----------
 function createManager() {
   manager = new BrowserWindow({
     width: settings.mw || 1120, height: settings.mh || 760, minWidth: 420, minHeight: 420, show: false,
-    title: 'SID 메모', icon: ICON, autoHideMenuBar: true, backgroundColor: '#eef0f3', webPreferences: webPrefs
+    title: 'SID 메모', icon: ICON, autoHideMenuBar: true, backgroundColor: '#f5f6f1', skipTaskbar: true, webPreferences: webPrefs
   });
+  noTaskbar(manager);
+  manager.on('minimize', () => { if (!manager.isDestroyed()) { manager.restore(); manager.hide(); } }); // 작업표시줄이 없으니 최소화 = 트레이로 숨기기
   manager.__memo = true;
   manager.setMenuBarVisibility(false);
   manager.loadFile(R('manager.html'));
@@ -140,6 +151,7 @@ function openSticky(id, focus) {
     maximizable: false, fullscreenable: false, webPreferences: webPrefs
   });
   w.__memo = true; w.__id = id;
+  noTaskbar(w);
   stickies.set(id, w);
   w.loadFile(R('sticky.html'), { query: { id } });
   w.once('ready-to-show', () => { focus ? (w.show(), w.focus()) : w.showInactive(); });
@@ -186,7 +198,7 @@ function newSticky() {
 function showAllStickies() { for (const w of stickies.values()) if (!w.isDestroyed()) { w.showInactive(); w.moveTop(); } }
 function setOnTop(v) {
   settings.onTop = !!v; saveSettings();
-  for (const w of stickies.values()) if (!w.isDestroyed()) w.setAlwaysOnTop(settings.onTop);
+  for (const w of stickies.values()) if (!w.isDestroyed()) { w.setAlwaysOnTop(settings.onTop); w.setSkipTaskbar(true); }
   broadcast();
 }
 
