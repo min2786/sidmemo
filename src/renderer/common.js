@@ -20,7 +20,16 @@ const I = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</s
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = t => new Date(t).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const { COLORS, uid, norm, isEmpty, toggleKind } = window.Model;
+const { COLORS, uid, norm, isEmpty, toggleKind, TEXT_COLORS, FS_DEFAULT, FS_MIN, FS_MAX, textStyle } = window.Model;
+/* 글자 크기·색 조절 (data-fs="-1|1|0", data-tc="#rrggbb|") */
+function fontCtl(n, base) {
+  const fs = n.fontSize || base;
+  return `<div class="fsr"><button class="fb" data-fs="-1" title="글자 작게 (Ctrl+-)">가-</button><span class="fv">${fs}px</span><button class="fb" data-fs="1" title="글자 크게 (Ctrl++)">가+</button><button class="fb" data-fs="0" title="기본 크기 (Ctrl+0)" style="width:auto;padding:0 8px;font-weight:400;font-size:12px">기본</button></div>`;
+}
+function colorCtl(n) {
+  return `<div class="tcs">${TEXT_COLORS.map(([c, l]) => `<button class="tc${c ? '' : ' auto'}${(n.textColor || null) === c ? ' on' : ''}" data-tc="${c || ''}" title="${l}" aria-label="글자 색 ${l}"${c ? ` style="background:${c}"` : ''}></button>`).join('')}</div>`;
+}
+function stepFont(n, d, base) { const cur = n.fontSize || base; const nx = d === 0 ? null : Math.min(FS_MAX, Math.max(FS_MIN, cur + d * (cur >= 24 ? 4 : cur >= 18 ? 2 : 1))); n.fontSize = nx === base ? null : nx; }
 
 function itemsHtml(n) {
   const o = n.items.filter(i => !i.d), d = n.items.filter(i => i.d);

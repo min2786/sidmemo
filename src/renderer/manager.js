@@ -58,7 +58,7 @@ function card(n) {
   const acts = tr ? `<button class="ib" data-act="restore" title="복원">${I('res')}</button><button class="ib" data-act="purge" title="영구 삭제">${I('x')}</button>` :
     `<button class="ib" data-act="desk" title="${on ? '바탕화면에서 내리기' : '바탕화면에 띄우기'}">${I('mon')}</button><button class="ib" data-act="color" title="색상">${I('pal')}</button><button class="ib" data-act="archive" title="${n.archived ? '보관 해제' : '보관'}">${I('arc')}</button><button class="ib" data-act="trash" title="삭제">${I('del')}</button>`;
   return `<article class="card c-${n.color}" data-id="${esc(n.id)}" tabindex="0"><div class="strip"></div>${tr ? '' : `<button class="ib pin${n.pinned ? ' on' : ''}" data-act="pin" title="${n.pinned ? '고정 해제' : '고정'}">${I('pin')}</button>`}
-<div class="in">${n.title ? `<h3>${hl(n.title)}</h3>` : ''}${body || (n.title ? '' : '<div class="tx" style="opacity:.5">빈 메모</div>')}
+<div class="in" style="${textStyle(n)}">${n.title ? `<h3>${hl(n.title)}</h3>` : ''}${body || (n.title ? '' : '<div class="tx" style="opacity:.5">빈 메모</div>')}
 ${n.labels.length || n.projectId || on ? `<div class="chips">${on ? '<span class="chip">바탕화면</span>' : ''}${n.projectId ? `<span class="chip pj">${esc(pname(n.projectId))}</span>` : ''}${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}</div><div class="acts">${acts}</div></article>`;
 }
 function render() {
@@ -150,13 +150,15 @@ function edChanged() {
   save(n); const w = $('#win .when'); if (w) w.textContent = '수정됨 ' + when(n.updatedAt);
 }
 function drawEd() {
-  const n = S.ed, w = $('#win'); w.className = 'win c-' + n.color;
+  const n = S.ed, w = $('#win'); w.className = 'win c-' + n.color; w.style.cssText = textStyle(n);
   const labs = [...new Set([...allLabels(), ...n.labels])], on = n.desk && n.desk.on;
   const prjOpts = S.projects.map(p => `<option value="${esc(p.id)}"${n.projectId === p.id ? ' selected' : ''}>${esc(p.name)}${p.state ? ' · ' + esc(p.state) : ''}</option>`).join('');
   const orphan = n.projectId && !S.projects.some(p => p.id === n.projectId) ? `<option value="${esc(n.projectId)}" selected>${esc(n.projectId)}</option>` : '';
   w.innerHTML = `<div class="bar"><button class="ib${n.pinned ? ' on' : ''}" data-e="pin" title="고정">${I('pin')}</button><button class="ib" data-e="kind" title="${n.kind === 'list' ? '일반 메모로' : '체크리스트로'}">${I(n.kind === 'list' ? 'txt' : 'lst')}</button><button class="ib" data-e="color" data-act="color" title="색상">${I('pal')}</button><button class="ib${on ? ' on' : ''}" data-e="desk" title="바탕화면에 띄우기">${I('mon')}</button><button class="ib${n.archived ? ' on' : ''}" data-e="archive" title="보관">${I('arc')}</button><button class="ib" data-e="trash" title="삭제">${I('del')}</button><span class="sp"></span><button class="ib" data-e="close" title="닫기 (Esc)">${I('x')}</button></div>
 <div class="sc"><input class="ttl" placeholder="제목" value="${esc(n.title)}">${n.kind === 'list' ? `<div class="items">${itemsHtml(n)}</div>` : `<textarea placeholder="메모 작성…">${esc(n.body)}</textarea>`}</div>
 <div class="meta"><div class="row"><span class="k">라벨</span>${labs.map(l => `<button class="tg${n.labels.includes(l) ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}<input id="nl" placeholder="+ 새 라벨" maxlength="40"></div>
+<div class="row"><span class="k">글자</span>${fontCtl(n, 16)}</div>
+<div class="row"><span class="k">글자 색</span>${colorCtl(n)}</div>
 <div class="row"><span class="k">프로젝트</span><select id="pj"><option value="">연결 안 함</option>${orphan}${prjOpts}</select></div>
 <div class="when">${S.notes.includes(n) ? '수정됨 ' + when(n.updatedAt) : '새 메모'}</div></div>`;
   const ta = w.querySelector('textarea');
@@ -174,7 +176,9 @@ $('#win').addEventListener('keydown', e => {
   }
 });
 $('#win').addEventListener('click', e => {
-  const n = S.ed, b = e.target.closest('[data-e],[data-l]'); if (!b) return;
+  const n = S.ed, f = e.target.closest('[data-fs]'), tc = e.target.closest('[data-tc]');
+  if (f || tc) { if (f) stepFont(n, +f.dataset.fs, 16); else n.textColor = tc.dataset.tc || null; edChanged(); drawEd(); render(); return; }
+  const b = e.target.closest('[data-e],[data-l]'); if (!b) return;
   if (b.dataset.l !== undefined) { const l = b.dataset.l; n.labels = n.labels.includes(l) ? n.labels.filter(x => x !== l) : [...n.labels, l]; edChanged(); b.classList.toggle('on'); renderNav(); return; }
   const a = b.dataset.e;
   if (a === 'close') return closeEd();

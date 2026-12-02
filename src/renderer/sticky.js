@@ -24,7 +24,7 @@ function apply(s) {
   const fresh = !N;
   if (N && document.activeElement && document.activeElement !== B && wt) return; // 입력 중에는 덮어쓰지 않음
   N = n;
-  root.className = 'st c-' + N.color;
+  root.className = 'st c-' + N.color; root.style.cssText = textStyle(N);
   document.title = N.title || N.body.split('\n')[0].slice(0, 40) || 'SID 메모';
   const focused = $('#body').contains(document.activeElement);
   if (fresh || (sig(N) !== built && (!focused || $('#body').dataset.k !== N.kind))) { build(); $('#body').dataset.k = N.kind; }
@@ -41,11 +41,14 @@ $('#body').addEventListener('input', e => {
 });
 bindItems($('#body'), () => N, () => changed(), f => { const box = $('.sitems'); if (!box) return; box.innerHTML = itemsHtml(N); focusItem(box, f); });
 window.addEventListener('blur', flush);
+window.addEventListener('wheel', e => { if (!e.ctrlKey || !N) return; e.preventDefault(); stepFont(N, e.deltaY < 0 ? 1 : -1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); }, { passive: false });
 window.addEventListener('beforeunload', flush);
 
 /* 메뉴 */
 function drawMenu() {
   $('#menu').innerHTML = `<div class="sws">${COLORS.map(([k, l]) => `<button class="sw c-${k}${N.color === k ? ' on' : ''}" data-c="${k}" title="${l}" aria-label="${l}"></button>`).join('')}</div>
+<div class="grp"><span class="gl">글자 크기</span>${fontCtl(N, FS_DEFAULT)}</div>
+<div class="grp"><span class="gl">글자 색</span>${colorCtl(N)}</div>
 <button class="mi" data-m="kind">${I(N.kind === 'list' ? 'txt' : 'lst')}${N.kind === 'list' ? '일반 메모로 바꾸기' : '체크리스트로 바꾸기'}</button>
 <button class="mi${onTop ? ' on' : ''}" data-m="top">${I('top')}항상 위</button>
 <button class="mi" data-m="list">${I('note')}메모 목록 열기</button>
@@ -67,6 +70,9 @@ document.addEventListener('click', e => {
     else if (a === 'hide') { flush(); memo.hideSticky(ID); }
     return;
   }
+  const f = e.target.closest('[data-fs]'), tc = e.target.closest('[data-tc]');
+  if (f) { stepFont(N, +f.dataset.fs, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); flush(); drawMenu(); return; }
+  if (tc) { N.textColor = tc.dataset.tc || null; root.style.cssText = textStyle(N); changed(); flush(); drawMenu(); return; }
   if (c) { N.color = c.dataset.c; root.className = 'st c-' + N.color; changed(); flush(); drawMenu(); return; }
   if (m) {
     const a = m.dataset.m;
@@ -78,6 +84,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return toggleMenu(false);
+  if (e.ctrlKey && N && ['=', '+', '-', '0'].includes(e.key)) { e.preventDefault(); stepFont(N, e.key === '-' ? -1 : e.key === '0' ? 0 : 1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); if ($('#menu').classList.contains('on')) drawMenu(); return; }
   if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); memo.newSticky(); }
   if (e.ctrlKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); flush(); memo.hideSticky(ID); }
 });
