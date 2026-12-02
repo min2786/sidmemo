@@ -61,12 +61,13 @@ class Store extends EventEmitter {
     (c.dirty || []).forEach(id => this.dirty.add(id));
     (c.deleted || []).forEach(id => this.deleted.add(id));
   }
-  save() {
+  save() { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.saveNow(), 1500); }
+  saveNow() {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => writeJson(this.file, {
+    writeJson(this.file, {
       uid: this.cacheUid, notes: [...this.notes.values()].filter(n => !n.draft), labels: this.labels, projects: this.projects,
       dirty: [...this.dirty], deleted: [...this.deleted]
-    }), 250);
+    });
   }
   setStatus(s) { if (this.status !== s) { this.status = s; this.emit('change'); } }
 

@@ -46,7 +46,7 @@ function renderNav() {
       <button class="n" id="exp">${I('cp')}<span>JSON 복사</span></button>
       <button class="n" id="impb">${I('up')}<span>JSON 가져오기</span></button>
       ${S.update ? `<button class="btn pri" id="upd" style="width:100%;justify-content:center;margin:4px 0">${I('sync')}업데이트 v${esc(S.update)} 적용</button>` : ''}
-      ${S.user ? `<div class="who" title="${esc(S.user.email)}">${esc(S.user.email)} · v${esc(S.version || '')}</div><button class="n" id="out">${I('out')}<span>로그아웃</span></button>` : ''}
+      ${S.user ? `<div class="who" title="${esc(S.user.email)}">${esc(S.user.email)} · v${esc(S.version || '')}</div><div class="who" id="mem" title="SID 메모 전체(모든 메모 창 포함)가 쓰는 메모리">메모리 ${S.mem ? S.mem.mb + 'MB' : '…'}</div><button class="n" id="out">${I('out')}<span>로그아웃</span></button>` : ''}
     </div>`;
 }
 function card(n) {
@@ -224,4 +224,8 @@ $('#lf').addEventListener('submit', async e => {
   $('#lb').disabled = false; if (r && r.error) $('#le').textContent = r.error === 'Invalid login credentials' ? '이메일 또는 비밀번호가 맞지 않습니다' : r.error; else $('#pw').value = '';
 });
 $('#gl').onclick = async () => { $('#le').textContent = ''; const r = await memo.loginGoogle(); if (r && r.error) $('#le').textContent = r.error; };
+
+/* 메모리 표시: 창이 보일 때만 10초마다 */
+const memTick = async () => { if (document.hidden || !S.user) return; try { S.mem = await memo.metrics(); const el = $('#mem'); if (el) el.textContent = '메모리 ' + S.mem.mb + 'MB'; } catch {} };
+setInterval(memTick, 10000); setTimeout(memTick, 1500); document.addEventListener('visibilitychange', memTick);
 }

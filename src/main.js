@@ -8,6 +8,11 @@ const { autoUpdater } = require('electron-updater');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.setAppUserModelId('com.sid.memo');
+// ----- 리소스 절약 -----
+app.disableHardwareAcceleration();                       // 단순한 화면이라 GPU 프로세스 불필요
+app.commandLine.appendSwitch('process-per-site');        // 메모 창들이 화면 프로세스 하나를 같이 씀
+app.commandLine.appendSwitch('renderer-process-limit', '2');
+app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,MediaRouter,DialMediaRouteProvider,HardwareMediaKeyHandling');
 
 const R = f => path.join(__dirname, 'renderer', f);
 const ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -26,7 +31,7 @@ function setAutoStart(v) {
   settings.autoStart = !!v; saveSettings(); broadcast();
 }
 
-const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false };
+const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, enableWebSQL: false, v8CacheOptions: 'bypassHeatCheck' };
 
 // ---------- 상태 전달 ----------
 let bcTimer = null;
@@ -37,7 +42,15 @@ function broadcast() {
     bcTimer = null;
     syncStickies();
     const s = state();
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.__memo) w.webContents.send('state', s);
+    // 관리 창: 전체 상태 / 메모 창: 자기 메모가 바뀌었을 때만 그 메모 하나
+    if (manager && !manager.isDestroyed()) manager.webContents.send('state', s);
+    for (const [id, w] of stickies) {
+      if (w.isDestroyed()) continue;
+      const n = store.notes.get(id); if (!n) continue;
+      if (w.__sent === n && w.__top === s.onTop) continue;
+      w.__sent = n; w.__top = s.onTop;
+      w.webContents.send('state', { notes: [n], onTop: s.onTop });
+    }
     buildTray();
   }, 30);
 }
@@ -70,11 +83,18 @@ function createManager() {
   manager.loadFile(R('manager.html'));
   manager.on('close', e => {
     const [w, h] = manager.getSize(); settings.mw = w; settings.mh = h; saveSettings();
-    if (!quitting) { e.preventDefault(); manager.hide(); }
   });
+  manager.on('closed', () => { manager = null; }); // 닫으면 완전히 해제 (트레이에서 다시 열면 새로 만듦)
   manager.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
-function showManager() { if (!manager) createManager(); if (manager.isMinimized()) manager.restore(); manager.show(); manager.focus(); }
+function showManager() {
+  if (!manager || manager.isDestroyed()) { createManager(); manager.once('ready-to-show', () => { manager.show(); manager.focus(); }); return; }
+  if (manager.isMinimized()) manager.restore(); manager.show(); manager.focus();
+}
+// 화면 프로세스가 죽으면 다시 그림 (프로세스를 공유하므로 한 번에 복구)
+app.on('render-process-gone', (_e, wc, d) => { if (d.reason === 'clean-exit') return; setTimeout(() => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents === wc) { w.__sent = null; w.reload(); } }, 300); });
+// 메모리 사용량 (MB)
+function memUsage() { const m = app.getAppMetrics(); return { mb: Math.round(m.reduce((a, p) => a + (p.memory.privateBytes || p.memory.workingSetSize), 0) / 1024), procs: m.length }; }
 
 // ---------- 스티커(메모별 창) ----------
 function onScreen(d) {
@@ -168,7 +188,7 @@ function buildTray() {
 // ---------- 구글 로그인 (앱 안의 로그인 창에서 토큰을 받음) ----------
 function googleLogin() {
   return new Promise(resolve => {
-    const win = new BrowserWindow({ width: 480, height: 680, title: 'Google 로그인', icon: ICON, parent: manager || undefined, modal: false, autoHideMenuBar: true,
+    const win = new BrowserWindow({ width: 480, height: 680, title: 'Google 로그인', icon: ICON, parent: manager && !manager.isDestroyed() ? manager : undefined, modal: false, autoHideMenuBar: true,
       webPreferences: { partition: 'auth-' + Date.now(), contextIsolation: true, sandbox: true } });
     win.webContents.setUserAgent(win.webContents.getUserAgent().replace(/\s?(Electron|SIDMemo|sidmemo)\/\S+/gi, ''));
     let done = false;
@@ -221,6 +241,7 @@ function setupIpc() {
   ipcMain.handle('login', (_e, { email, password }) => store.signInPassword(String(email || ''), String(password || '')));
   ipcMain.handle('loginGoogle', () => googleLogin());
   ipcMain.handle('logout', async () => { for (const [id, w] of stickies) { closingByApp.add(id); w.close(); } await store.signOut(); });
+  ipcMain.handle('metrics', () => memUsage());
   ipcMain.handle('installUpdate', () => installUpdate());
   ipcMain.handle('refreshProjects', () => store.loadProjects());
   ipcMain.handle('openUrl', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
@@ -234,7 +255,7 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   store.on('change', broadcast);
   setupIpc();
-  createManager();
+  if (!process.argv.includes('--hidden')) createManager();
   tray = new Tray(trayImage());
   tray.on('click', () => { showAllStickies(); showManager(); });
   buildTray();
@@ -242,9 +263,10 @@ app.whenReady().then(() => {
   try { globalShortcut.register('Control+Shift+N', newSticky); } catch {}
   try { globalShortcut.register('Control+Shift+M', showManager); } catch {}
   const hidden = process.argv.includes('--hidden');
-  manager.once('ready-to-show', () => { if (!hidden || !store.user) showManager(); });
+  if (manager) manager.once('ready-to-show', () => showManager());
+  else setTimeout(() => { if (!store.user) showManager(); }, 3000); // 로그인이 풀렸으면 관리 창을 띄움
   broadcast();
 });
-app.on('before-quit', () => { quitting = true; if (store) store.flush(); });
+app.on('before-quit', () => { quitting = true; if (store) { store.saveNow(); store.flush(); } });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { /* 트레이에 남아 있음 */ });

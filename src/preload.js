@@ -17,5 +17,6 @@ contextBridge.exposeInMainWorld('memo', {
   logout: () => inv('logout'),
   refreshProjects: () => inv('refreshProjects'),
   openUrl: u => inv('openUrl', u),
-  installUpdate: () => inv('installUpdate')
+  installUpdate: () => inv('installUpdate'),
+  metrics: () => inv('metrics')
 });
