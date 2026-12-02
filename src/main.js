@@ -17,7 +17,13 @@ let settingsFile, settings = { onTop: false };
 
 const loadSettings = () => { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} };
 const saveSettings = () => { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} };
-const autoStart = () => app.getLoginItemSettings().openAtLogin;
+// 윈도우 시작 프로그램: 등록과 확인에 같은 path/args를 넘겨야 상태를 제대로 읽음
+const LOGIN = { path: process.execPath, args: ['--hidden'] };
+const autoStart = () => { try { const r = app.getLoginItemSettings(LOGIN); return !!(r.openAtLogin || r.executableWillLaunchAtLogin); } catch { return !!settings.autoStart; } };
+function setAutoStart(v) {
+  try { app.setLoginItemSettings({ ...LOGIN, openAtLogin: !!v, enabled: !!v }); } catch (e) { console.error('autostart', e.message); }
+  settings.autoStart = !!v; saveSettings(); broadcast();
+}
 
 const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false };
 
@@ -132,7 +138,7 @@ function buildTray() {
     { label: '모든 메모 앞으로', click: showAllStickies },
     { type: 'separator' },
     { label: '항상 위', type: 'checkbox', checked: !!settings.onTop, click: i => setOnTop(i.checked) },
-    { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => app.setLoginItemSettings({ openAtLogin: i.checked, args: ['--hidden'] }) },
+    { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => setAutoStart(i.checked) },
     { type: 'separator' },
     { label: u ? `${u.email} · ${store.status === 'synced' ? '동기화됨' : store.status === 'syncing' ? '동기화 중' : '오프라인'}` : '로그인 필요', enabled: false },
     { label: '종료', click: () => { quitting = true; app.quit(); } }
@@ -192,7 +198,7 @@ function setupIpc() {
   ipcMain.handle('newSticky', () => newSticky());
   ipcMain.handle('openManager', () => showManager());
   ipcMain.handle('setOnTop', (_e, v) => setOnTop(v));
-  ipcMain.handle('setAutoStart', (_e, v) => { app.setLoginItemSettings({ openAtLogin: !!v, args: ['--hidden'] }); broadcast(); });
+  ipcMain.handle('setAutoStart', (_e, v) => setAutoStart(v));
   ipcMain.handle('login', (_e, { email, password }) => store.signInPassword(String(email || ''), String(password || '')));
   ipcMain.handle('loginGoogle', () => googleLogin());
   ipcMain.handle('logout', async () => { for (const [id, w] of stickies) { closingByApp.add(id); w.close(); } await store.signOut(); });
