@@ -8,7 +8,7 @@ const touch = n => { n.updatedAt = Date.now(); };
 
 function apply(s) {
   S.notes = s.notes.filter(n => !n.draft).map(n => (S.ed && S.ed.id === n.id ? S.ed : n));
-  Object.assign(S, { labels: s.labels, projects: s.projects, user: s.user, onTop: s.onTop, autoStart: s.autoStart, status: s.status, pending: s.pending, authReady: s.authReady });
+  Object.assign(S, { labels: s.labels, projects: s.projects, user: s.user, onTop: s.onTop, autoStart: s.autoStart, status: s.status, pending: s.pending, authReady: s.authReady, update: s.update, version: s.version });
   $('#login').classList.toggle('on', S.authReady && !S.user);
   const st = $('#st'), off = S.status !== 'synced';
   st.className = 'pill ' + (S.status === 'synced' ? 'ok' : S.status === 'offline' ? 'err' : '');
@@ -45,7 +45,8 @@ function renderNav() {
       <button class="tg2${S.autoStart ? ' on' : ''}" id="auto">${I('pow')}<span>윈도우 시작 시 실행</span><span class="sw2"></span></button>
       <button class="n" id="exp">${I('cp')}<span>JSON 복사</span></button>
       <button class="n" id="impb">${I('up')}<span>JSON 가져오기</span></button>
-      ${S.user ? `<div class="who" title="${esc(S.user.email)}">${esc(S.user.email)}</div><button class="n" id="out">${I('out')}<span>로그아웃</span></button>` : ''}
+      ${S.update ? `<button class="btn pri" id="upd" style="width:100%;justify-content:center;margin:4px 0">${I('sync')}업데이트 v${esc(S.update)} 적용</button>` : ''}
+      ${S.user ? `<div class="who" title="${esc(S.user.email)}">${esc(S.user.email)} · v${esc(S.version || '')}</div><button class="n" id="out">${I('out')}<span>로그아웃</span></button>` : ''}
     </div>`;
 }
 function card(n) {
@@ -116,6 +117,7 @@ $('#nav').addEventListener('click', e => {
   if (e.target.closest('#exp')) return exportJson();
   if (e.target.closest('#impb')) return $('#imp').click();
   if (e.target.closest('#out')) { memo.logout(); }
+  if (e.target.closest('#upd')) memo.installUpdate();
 });
 $('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
 $('#lay').onclick = () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; localStorage.setItem('layout', S.layout); render(); };

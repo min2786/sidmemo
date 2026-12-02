@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const Store = require('./store');
 const { norm, uid } = require('./shared/model');
+const { autoUpdater } = require('electron-updater');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.setAppUserModelId('com.sid.memo');
@@ -29,7 +30,7 @@ const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation
 
 // ---------- 상태 전달 ----------
 let bcTimer = null;
-function state() { return { ...store.snapshot(), onTop: !!settings.onTop, autoStart: autoStart() }; }
+function state() { return { ...store.snapshot(), onTop: !!settings.onTop, autoStart: autoStart(), update: updateReady, version: app.getVersion() }; }
 function broadcast() {
   if (bcTimer) return;
   bcTimer = setTimeout(() => {
@@ -40,6 +41,23 @@ function broadcast() {
     buildTray();
   }, 30);
 }
+
+// ---------- 자동 업데이트 (GitHub Releases) ----------
+let updateReady = null;
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true; // 받아 둔 업데이트는 앱을 끌 때 설치
+  autoUpdater.on('update-downloaded', info => {
+    updateReady = info.version; broadcast();
+    if (tray) tray.displayBalloon({ title: 'SID 메모 업데이트', content: `새 버전 ${info.version}이 준비됐어요. 다시 시작하면 적용됩니다.`, iconType: 'info' });
+  });
+  autoUpdater.on('error', e => console.error('update', e && e.message));
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 8000);
+  setInterval(check, 3 * 3600 * 1000);
+}
+function installUpdate() { if (!updateReady) return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
 
 // ---------- 관리 창 ----------
 function createManager() {
@@ -139,6 +157,7 @@ function buildTray() {
     { type: 'separator' },
     { label: '항상 위', type: 'checkbox', checked: !!settings.onTop, click: i => setOnTop(i.checked) },
     { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => setAutoStart(i.checked) },
+    ...(updateReady ? [{ type: 'separator' }, { label: `업데이트 설치 후 다시 시작 (v${updateReady})`, click: installUpdate }] : []),
     { type: 'separator' },
     { label: u ? `${u.email} · ${store.status === 'synced' ? '동기화됨' : store.status === 'syncing' ? '동기화 중' : '오프라인'}` : '로그인 필요', enabled: false },
     { label: '종료', click: () => { quitting = true; app.quit(); } }
@@ -202,6 +221,7 @@ function setupIpc() {
   ipcMain.handle('login', (_e, { email, password }) => store.signInPassword(String(email || ''), String(password || '')));
   ipcMain.handle('loginGoogle', () => googleLogin());
   ipcMain.handle('logout', async () => { for (const [id, w] of stickies) { closingByApp.add(id); w.close(); } await store.signOut(); });
+  ipcMain.handle('installUpdate', () => installUpdate());
   ipcMain.handle('refreshProjects', () => store.loadProjects());
   ipcMain.handle('openUrl', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 }
@@ -218,6 +238,7 @@ app.whenReady().then(() => {
   tray = new Tray(trayImage());
   tray.on('click', () => { showAllStickies(); showManager(); });
   buildTray();
+  setupUpdater();
   try { globalShortcut.register('Control+Shift+N', newSticky); } catch {}
   try { globalShortcut.register('Control+Shift+M', showManager); } catch {}
   const hidden = process.argv.includes('--hidden');
