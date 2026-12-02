@@ -114,7 +114,12 @@ function showManager() {
 // 화면 프로세스가 죽으면 다시 그림 (프로세스를 공유하므로 한 번에 복구)
 app.on('render-process-gone', (_e, wc, d) => { if (d.reason === 'clean-exit') return; setTimeout(() => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents === wc) { w.__sent = null; w.reload(); } }, 300); });
 // 메모리 사용량 (MB)
-function memUsage() { const m = app.getAppMetrics(); return { mb: Math.round(m.reduce((a, p) => a + (p.memory.privateBytes || p.memory.workingSetSize), 0) / 1024), procs: m.length }; }
+function memUsage() {
+  const m = app.getAppMetrics(), parts = { tab: 0, browser: 0, gpu: 0, other: 0 };
+  for (const p of m) { const kb = p.memory.privateBytes || p.memory.workingSetSize; const k = p.type === 'Tab' ? 'tab' : p.type === 'Browser' ? 'browser' : p.type === 'GPU' ? 'gpu' : 'other'; parts[k] += kb; }
+  for (const k in parts) parts[k] = Math.round(parts[k] / 1024);
+  return { mb: Object.values(parts).reduce((a, b) => a + b, 0), procs: m.length, parts };
+}
 
 // ---------- 스티커(메모별 창) ----------
 function onScreen(d) {

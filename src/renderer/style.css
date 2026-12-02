@@ -247,3 +247,27 @@ kbd{font:inherit;font-size:12px;padding:2px 7px;border:1px solid var(--line);bor
 .spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 @media(max-width:760px){.settings aside{width:220px;padding:20px}}
+
+/* ===== v1.0.6: 설정을 메인 영역에, 왼쪽 메뉴 스위치, 메모리 그래픽 ===== */
+.setb.on{background:var(--sel);color:var(--selTx);font-weight:600;border-color:transparent}
+nav button.n.tgl{margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 8px 8px;padding-top:2px;height:46px}
+nav button.n.tgl .swi{margin-left:auto}
+.swi{display:inline-block}
+.navrow button.n .cnt{margin-left:auto}
+body.set .topbar .search,body.set #lay{visibility:hidden}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start;max-width:1100px}
+.sgrid .upd{grid-column:1/-1}
+.card2 .row2:first-child{padding-top:4px}.card2 .row2:last-child{padding-bottom:4px}
+.meta2{margin:10px 0 14px;font-size:13.5px;color:var(--mut)}
+.brow{display:flex;gap:8px;flex-wrap:wrap}
+.mem{grid-row:span 2}
+.memv{display:flex;align-items:baseline;gap:6px;margin:12px 0 12px}
+.memv b{font-size:40px;font-weight:700;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.memv span{font-size:15px;color:var(--mut)}.memv em{font-style:normal;margin-left:auto;font-size:12.5px;color:var(--mut)}
+.membar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--hover);gap:2px}
+.membar i{display:block;height:100%;min-width:3px}
+.memleg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 14px;font-size:12.5px;color:var(--mut)}
+.memleg span{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:3px}.memleg b{color:var(--ink);font-weight:600}
+.spark{display:block;width:100%;height:64px;border-bottom:1px solid var(--line)}
+.memax{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:6px}
+.tgl[aria-checked=true] .swi{background:var(--tog)}.tgl[aria-checked=true] .swi::after{left:23px}

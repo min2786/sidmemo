@@ -40,8 +40,10 @@ function renderNav() {
     (labs.length ? '' : `<div class="tip">메모를 열어 라벨을 추가해 보세요.</div>`) +
     `<div class="h">프로젝트</div>` + prj.map(p => navBtn('project:' + p, 'fold', pname(p), live.filter(n => n.projectId === p).length)).join('') +
     (prj.length ? '' : `<div class="tip">메모를 열어 SID PMS 프로젝트를 연결하면 여기에 모입니다.</div>`) +
-    `<div class="navrow">${navBtn('archive', 'arc', '보관함', 0)}${navBtn('trash', 'del', '휴지통', 0)}</div>`;
+    `<div class="navrow">${navBtn('archive', 'arc', '보관함', live.filter(n => n.archived).length)}${navBtn('trash', 'del', '휴지통', S.notes.filter(n => n.trashed).length)}</div>` +
+    `<button class="n tgl" id="ontop" role="switch" aria-checked="${S.onTop}">${I('top')}<span>메모 항상 위</span><span class="swi" aria-hidden="true"></span></button>`;
   const ready = S.upd.state === 'ready';
+  $('#setb').classList.toggle('on', S.view === 'settings');
   $('#setb').innerHTML = `<span class="ic">${I_GEAR}${ready ? '<span class="reddot"></span>' : ''}</span><span>설정</span>${ready ? '<span class="badge">업데이트</span>' : ''}`;
   $('#setb').setAttribute('aria-label', ready ? '설정 (업데이트 있음)' : '설정');
 }
@@ -58,7 +60,7 @@ function card(n) {
 ${n.labels.length || n.projectId || on ? `<div class="chips">${on ? '<span class="chip">바탕화면</span>' : ''}${n.projectId ? `<span class="chip pj">${esc(pname(n.projectId))}</span>` : ''}${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}</div><div class="acts">${acts}</div></article>`;
 }
 function render() {
-  renderNav(); renderSettings(); document.body.classList.toggle('list', S.layout === 'list'); $('#lay').innerHTML = I(S.layout === 'grid' ? 'rows' : 'grid');
+  renderNav(); document.body.classList.toggle('set', S.view === 'settings'); if (S.view === 'settings') { renderSettings(); return; } document.body.classList.toggle('list', S.layout === 'list'); $('#lay').innerHTML = I(S.layout === 'grid' ? 'rows' : 'grid');
   const v = S.view, ns = S.notes.filter(n => (v === 'desk' ? !n.trashed && !n.archived && n.desk && n.desk.on : inView(n, v)) && match(n, S.q)).sort((a, b) => b.createdAt - a.createdAt);
   const title = v === 'notes' ? '모두 보기' : v === 'desk' ? '바탕화면 노출' : v === 'archive' ? '보관함' : v === 'trash' ? '휴지통' : v.startsWith('project:') ? pname(v.slice(8)) : v.slice(6);
   const canNew = v !== 'trash' && v !== 'archive';
@@ -91,6 +93,7 @@ function act(a, n, el) {
   touch(n); save(n); render(); if (S.ed && S.ed.id === n.id && a !== 'trash') drawEd();
 }
 $('#main').addEventListener('click', e => {
+  if (S.view === 'settings') return;
   if (e.target.closest('#new') || e.target.closest('#new2')) return newNote('text');
   if (e.target.closest('#newl')) return newNote('list');
   if (e.target.closest('#newd')) return memo.newSticky();
@@ -109,6 +112,7 @@ $('#main').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.
 $('#nav').addEventListener('click', e => {
   const b = e.target.closest('[data-nav]'); if (b) { S.view = b.dataset.nav; render(); $('#main').scrollTop = 0; return; }
   if (e.target.closest('#setb')) return openSettings(true);
+  if (e.target.closest('#ontop')) return memo.setOnTop(!S.onTop);
 });
 $('#q').addEventListener('input', e => { S.q = e.target.value.trim(); render(); });
 $('#lay').onclick = () => { S.layout = S.layout === 'grid' ? 'list' : 'grid'; localStorage.setItem('layout', S.layout); render(); };
@@ -188,7 +192,7 @@ function closeEd(discard) {
 }
 $('#ov').addEventListener('pointerdown', e => { if (e.target.id === 'ov') closeEd(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on'); if (S.ed) return closeEd(); if (document.body.classList.contains('set')) return openSettings(false); return; }
+  if (e.key === 'Escape') { if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on'); if (S.ed) return closeEd(); if (S.view === 'settings') return openSettings(false); return; }
   if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N') && !S.ed) { e.preventDefault(); newNote('text'); }
 });
@@ -217,67 +221,71 @@ $('#lf').addEventListener('submit', async e => {
 $('#gl').onclick = async () => { $('#le').textContent = ''; const r = await memo.loginGoogle(); if (r && r.error) $('#le').textContent = r.error; };
 
 /* 메모리 표시: 창이 보일 때만 10초마다 */
-const memTick = async () => { if (document.hidden || !S.user) return; try { S.mem = await memo.metrics(); const el = $('#mem'); if (el) el.textContent = `메모리 사용 ${S.mem.mb}MB`; } catch {} };
+const memHist = [];
+const memTick = async () => { if (document.hidden || !S.user) return; try { S.mem = await memo.metrics(); memHist.push(S.mem.mb); if (memHist.length > 36) memHist.shift(); if (S.view === 'settings') drawMem(); } catch {} };
 setInterval(memTick, 10000); setTimeout(memTick, 1500); document.addEventListener('visibilitychange', memTick);
 
-/* ---------- 설정 ---------- */
-function openSettings(on) { document.body.classList.toggle('set', on); if (on) { renderSettings(); memTick(); const b = $('#settings .back'); b && b.focus(); } }
-function updText(u) {
-  const st = u.state;
-  if (st === 'ready') return [`새 버전 ${u.version}이 준비됐어요`, `지금 버전 ${S.version} · 적용하면 잠깐 다시 시작해요`];
-  if (st === 'downloading') return [`새 버전 ${u.version || ''} 받는 중…`, `다 받으면 알려 드릴게요`];
-  if (st === 'checking') return ['업데이트 확인 중…', `지금 버전 ${S.version}`];
-  if (st === 'latest') return ['최신 버전을 쓰고 있어요', `지금 버전 ${S.version}${u.checkedAt ? ' · 마지막 확인 ' + when(u.checkedAt) : ''}`];
-  if (st === 'error') return ['업데이트를 확인하지 못했어요', '인터넷 연결을 확인한 뒤 다시 시도해 주세요'];
-  if (st === 'dev') return ['개발 버전', '설치한 앱에서만 업데이트를 확인할 수 있어요'];
-  return ['업데이트', `지금 버전 ${S.version}${u.checkedAt ? ' · 마지막 확인 ' + when(u.checkedAt) : ''}`];
+/* ---------- 설정 (메인 영역에 표시) ---------- */
+let prevView = 'notes';
+function openSettings(on) {
+  if (on) { if (S.view !== 'settings') prevView = S.view; S.view = 'settings'; if (S.ed) closeEd(); render(); memTick(); $('#main').scrollTop = 0; }
+  else { S.view = prevView || 'notes'; render(); }
 }
+function updText(u) {
+  const st = u.state, at = u.checkedAt ? ' · 마지막 확인 ' + when(u.checkedAt) : '';
+  if (st === 'ready') return [`새 버전 ${u.version} 준비됨`, `지금 ${S.version}`];
+  if (st === 'downloading') return [`새 버전 ${u.version || ''} 받는 중…`, `지금 ${S.version}`];
+  if (st === 'checking') return ['확인 중…', `지금 ${S.version}`];
+  if (st === 'latest') return ['최신 버전', `지금 ${S.version}${at}`];
+  if (st === 'error') return ['확인하지 못했어요', '인터넷 연결을 확인해 주세요'];
+  if (st === 'dev') return ['개발 버전', '설치한 앱에서만 확인돼요'];
+  return [`버전 ${S.version}`, at.replace(' · ', '')];
+}
+const MEM_PARTS = [['tab', '메모 화면', '#8fb51b'], ['browser', '앱 본체', '#3c3c3c'], ['gpu', '그래픽', '#d6c43a'], ['other', '기타', '#b9bdb0']];
+function memHtml() {
+  const m = S.mem;
+  if (!m) return '<div class="memv"><b>…</b></div>';
+  const tot = m.mb || 1, cap = Math.max(300, Math.ceil(Math.max(...memHist, tot) / 100) * 100);
+  const seg = MEM_PARTS.map(([k, l, c]) => ({ l, c, v: (m.parts && m.parts[k]) || 0 })).filter(x => x.v > 0);
+  const W = 300, H = 56, pts = memHist.length > 1 ? memHist.map((v, i) => `${(i / (memHist.length - 1)) * W},${H - (v / cap) * H}`).join(' ') : '';
+  return `<div class="memv"><b>${tot}</b><span>MB</span><em>${m.procs}개 프로세스</em></div>
+    <div class="membar" role="img" aria-label="메모리 ${tot}MB 중 ${seg.map(x => x.l + ' ' + x.v + 'MB').join(', ')}">${seg.map(x => `<i style="width:${(x.v / tot) * 100}%;background:${x.c}"></i>`).join('')}</div>
+    <div class="memleg">${seg.map(x => `<span><i style="background:${x.c}"></i>${x.l} <b>${x.v}MB</b></span>`).join('')}</div>
+    ${pts ? `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="최근 메모리 변화"><polyline points="0,${H} ${pts} ${W},${H}" fill="rgba(143,181,27,.16)" stroke="none"/><polyline points="${pts}" fill="none" stroke="#8fb51b" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="memax"><span>최근 ${Math.round(memHist.length * 10 / 60) || 1}분</span><span>최대 ${Math.max(...memHist)}MB</span></div>` : ''}`;
+}
+function drawMem() { const el = $('#memcard'); if (el) el.innerHTML = memHtml(); }
 function renderSettings() {
-  const box = $('#settings'); if (!box) return;
   const u = S.upd, ready = u.state === 'ready', [ut, us] = updText(u), busy = u.state === 'checking' || u.state === 'downloading';
   const email = S.user ? S.user.email : '';
-  box.innerHTML = `<aside>
-    <button class="back">${I('back')}메모로 돌아가기</button>
-    <h1>설정</h1>
-    <div class="ver"><img src="sid-logo-mark.png" alt=""><div><b>SID 메모</b><small>버전 ${esc(S.version || '')}</small></div></div>
-    <div class="snav"><button data-go="s-upd">업데이트${ready ? '<span class="rd"></span>' : ''}</button><button data-go="s-gen">일반</button><button data-go="s-data">데이터</button><button data-go="s-acc">계정</button></div>
-    <div class="foot"><span id="mem">메모리 사용 ${S.mem ? S.mem.mb + 'MB' : '…'}</span><br>바탕화면 메모 ${S.notes.filter(n => n.desk && n.desk.on && !n.trashed && !n.archived).length}개</div>
-  </aside>
-  <div class="body">
-    <section class="card2 upd" id="s-upd">
+  $('#main').innerHTML = `<div class="top"><h1>설정</h1></div>
+  <div class="sgrid">
+    <section class="card2 upd">
       <div class="ico"><svg class="i${busy ? ' spin' : ''}" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>${ready ? '<span class="reddot"></span>' : ''}</div>
       <div class="t"><b>${esc(ut)}</b><span>${esc(us)}</span></div>
       <button class="btn" id="chk"${busy ? ' disabled' : ''}>업데이트 확인</button>
       ${ready ? '<button class="btn pri" id="apply">적용하고 다시 시작</button>' : ''}
     </section>
-    <section class="card2" id="s-gen">
-      <h2>일반</h2>
-      <div class="row2"><div class="t"><b>윈도우 시작 시 실행</b><span>PC를 켜면 바탕화면 메모와 트레이 아이콘만 조용히 띄워요</span></div><button class="swi" role="switch" id="auto" aria-checked="${S.autoStart}" aria-label="윈도우 시작 시 실행"></button></div>
-      <div class="row2"><div class="t"><b>메모 항상 위</b><span>바탕화면 메모를 다른 창보다 위에 둬요</span></div><button class="swi" role="switch" id="ontop" aria-checked="${S.onTop}" aria-label="메모 항상 위"></button></div>
-      <div class="row2"><div class="t"><b>단축키</b><span>어디서든 쓸 수 있어요</span></div><span>새 메모 <kbd>Ctrl+Shift+N</kbd></span><span>메모 목록 <kbd>Ctrl+Shift+M</kbd></span></div>
+    <section class="card2">
+      <div class="row2"><div class="t"><b>윈도우 시작 시 실행</b></div><button class="swi" role="switch" id="auto" aria-checked="${S.autoStart}" aria-label="윈도우 시작 시 실행"></button></div>
+      <div class="row2"><div class="t"><b>단축키</b></div><span>새 메모 <kbd>Ctrl+Shift+N</kbd></span><span>목록 <kbd>Ctrl+Shift+M</kbd></span></div>
     </section>
-    <div class="g2">
-      <section class="card2" id="s-data">
-        <h2>데이터</h2>
-        <p style="margin:10px 0 14px;font-size:13.5px;color:var(--mut)">메모 ${S.notesCount || 0}개 · ${S.status === 'synced' ? (S.pending ? '저장 중' : '클라우드에 모두 저장됨') : '오프라인 (연결되면 자동으로 올라가요)'}<br>백업하거나 다른 곳으로 옮길 때 써요</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="exp">${I('cp')}JSON 복사</button><button class="btn" id="impb">${I('up')}JSON 가져오기</button></div>
-      </section>
-      <section class="card2" id="s-acc">
-        <h2>계정</h2>
-        <div class="acct"><span class="av">${esc((email[0] || '?').toUpperCase())}</span><div><b style="font-weight:500">${esc(email)}</b><br><span style="font-size:12.5px;color:var(--acc)">SID PMS 계정으로 로그인됨</span></div></div>
-        <button class="btn" id="out">${I('out')}로그아웃</button>
-      </section>
-    </div>
+    <section class="card2 mem"><h2>메모리 사용</h2><div id="memcard">${memHtml()}</div></section>
+    <section class="card2"><h2>데이터</h2>
+      <p class="meta2">메모 ${S.notesCount || 0}개 · ${S.status === 'synced' ? (S.pending ? '저장 중' : '클라우드 저장됨') : '오프라인'}</p>
+      <div class="brow"><button class="btn" id="exp">${I('cp')}JSON 복사</button><button class="btn" id="impb">${I('up')}JSON 가져오기</button></div>
+    </section>
+    <section class="card2"><h2>계정</h2>
+      <div class="acct"><span class="av">${esc((email[0] || '?').toUpperCase())}</span><b style="font-weight:500">${esc(email)}</b></div>
+      <button class="btn" id="out">${I('out')}로그아웃</button>
+    </section>
   </div>`;
 }
-$('#settings').addEventListener('click', e => {
+$('#main').addEventListener('click', e => {
+  if (S.view !== 'settings') return;
   const t = e.target;
-  if (t.closest('.back')) return openSettings(false);
-  const go = t.closest('[data-go]'); if (go) { const el = document.getElementById(go.dataset.go); el && el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.closest('#chk')) return memo.checkUpdate();
   if (t.closest('#apply')) return memo.installUpdate();
   if (t.closest('#auto')) return memo.setAutoStart(!S.autoStart);
-  if (t.closest('#ontop')) return memo.setOnTop(!S.onTop);
   if (t.closest('#exp')) return exportJson();
   if (t.closest('#impb')) return $('#imp').click();
   if (t.closest('#out')) { openSettings(false); memo.logout(); }
