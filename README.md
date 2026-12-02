@@ -22,7 +22,7 @@ npm install
 npm start        # 개발 실행
 npm run dist     # 윈도우 설치 파일 (Windows에서)
 ```
-`v1.0.1`처럼 태그를 푸시하면 GitHub Actions가 설치 파일을 빌드해 Releases에 올립니다.
+`package.json`의 `version`을 올려 main에 푸시하면 GitHub Actions가 설치 파일을 빌드해 Releases에 `v버전` 으로 올립니다.
 
 ## 구조
 | 파일 | 역할 |
