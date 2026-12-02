@@ -1,7 +1,7 @@
 {
   "name": "sidmemo",
   "productName": "SID 메모",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "SID 메모 - 윈도우 스티커 메모 스타일 + 구글 Keep 기능, sidpms와 Supabase 연동",
   "main": "src/main.js",
   "author": "SID",

@@ -2,29 +2,37 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SID 메모</title>
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="brand"><div class="logo"></div><span>메모</span></div>
-  <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="q" type="search" placeholder="메모 검색 (Ctrl+F)" autocomplete="off"></label>
-  <button class="ib" id="lay" title="목록/격자 보기"></button>
-  <div class="pill" id="st"><b></b><span>연결 중…</span></div>
-</header>
-<div class="wrap">
-  <nav id="nav"></nav>
-  <main id="main"></main>
+<div class="app">
+  <nav id="nav" aria-label="메모 분류">
+    <div class="brandv"><img src="sid-logo.png" alt="SID"><span>메모</span></div>
+    <div id="navlist" class="navlist"></div>
+    <button class="setb" id="setb"></button>
+  </nav>
+  <div class="mainwrap">
+    <div class="topbar">
+      <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="q" type="search" placeholder="메모 검색 (Ctrl+F)" aria-label="메모 검색" autocomplete="off"></label>
+      <span class="sp"></span>
+      <button class="ib" id="lay" title="목록/격자 보기"></button>
+      <div class="pill" id="st"><b></b><span>연결 중…</span></div>
+    </div>
+    <main id="main"></main>
+  </div>
 </div>
+<section class="settings" id="settings" aria-label="설정"></section>
 <div class="ov" id="ov"><div class="win" id="win" role="dialog" aria-modal="true" aria-label="메모 편집"></div></div>
 <div class="pop" id="pop"></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button id="tund">실행 취소</button></div>
 <input type="file" id="imp" accept=".json,application/json" hidden>
 <div class="login" id="login">
   <form class="box" id="lf">
-    <div class="logo" style="width:40px;height:40px;margin-bottom:16px"></div>
+    <img src="sid-logo.png" alt="SID" style="height:40px;margin-bottom:18px">
     <h2>SID 메모</h2>
     <p>SID PMS와 같은 계정으로 로그인하세요. 메모는 계정에 저장되어 모든 PC에서 똑같이 보입니다.</p>
     <button type="button" class="btn" id="gl">Google 계정으로 로그인</button>

@@ -18,5 +18,7 @@ contextBridge.exposeInMainWorld('memo', {
   refreshProjects: () => inv('refreshProjects'),
   openUrl: u => inv('openUrl', u),
   installUpdate: () => inv('installUpdate'),
-  metrics: () => inv('metrics')
+  metrics: () => inv('metrics'),
+  checkUpdate: () => inv('checkUpdate'),
+  onOpenSettings: cb => ipcRenderer.on('openSettings', () => cb())
 });

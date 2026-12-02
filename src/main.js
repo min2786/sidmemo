@@ -35,7 +35,7 @@ const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation
 
 // ---------- 상태 전달 ----------
 let bcTimer = null;
-function state() { return { ...store.snapshot(), onTop: !!settings.onTop, autoStart: autoStart(), update: updateReady, version: app.getVersion() }; }
+function state() { return { ...store.snapshot(), onTop: !!settings.onTop, autoStart: autoStart(), upd, version: app.getVersion() }; }
 function broadcast() {
   if (bcTimer) return;
   bcTimer = setTimeout(() => {
@@ -56,21 +56,41 @@ function broadcast() {
 }
 
 // ---------- 자동 업데이트 (GitHub Releases) ----------
-let updateReady = null;
+// upd.state: idle | checking | downloading | ready | latest | error | dev
+let upd = { state: 'idle', version: null, checkedAt: 0 };
+let manualCheck = false;
+const setUpd = o => { upd = { ...upd, ...o }; broadcast(); setTrayIcon(); };
 function setupUpdater() {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged) { upd.state = 'dev'; return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true; // 받아 둔 업데이트는 앱을 끌 때 설치
-  autoUpdater.on('update-downloaded', info => {
-    updateReady = info.version; broadcast();
-    if (tray) tray.displayBalloon({ title: 'SID 메모 업데이트', content: `새 버전 ${info.version}이 준비됐어요. 다시 시작하면 적용됩니다.`, iconType: 'info' });
+  autoUpdater.on('checking-for-update', () => { if (upd.state !== 'ready') setUpd({ state: 'checking' }); });
+  autoUpdater.on('update-available', i => setUpd({ state: 'downloading', version: i.version, checkedAt: Date.now() }));
+  autoUpdater.on('update-not-available', () => {
+    if (upd.state !== 'ready') setUpd({ state: 'latest', checkedAt: Date.now() });
+    if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: `최신 버전(${app.getVersion()})을 쓰고 있어요.`, iconType: 'info' });
+    manualCheck = false;
   });
-  autoUpdater.on('error', e => console.error('update', e && e.message));
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
-  setTimeout(check, 8000);
-  setInterval(check, 3 * 3600 * 1000);
+  autoUpdater.on('update-downloaded', i => {
+    setUpd({ state: 'ready', version: i.version, checkedAt: Date.now() }); manualCheck = false;
+    if (tray) tray.displayBalloon({ title: 'SID 메모 업데이트', content: `새 버전 ${i.version}이 준비됐어요. 트레이 메뉴나 설정에서 바로 적용할 수 있어요.`, iconType: 'info' });
+  });
+  autoUpdater.on('error', e => {
+    console.error('update', e && e.message);
+    if (upd.state !== 'ready') setUpd({ state: 'error', checkedAt: Date.now() });
+    if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: '업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요.', iconType: 'warning' });
+    manualCheck = false;
+  });
+  setTimeout(checkUpdate, 8000);
+  setInterval(checkUpdate, 3 * 3600 * 1000);
 }
-function installUpdate() { if (!updateReady) return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
+function checkUpdate(manual) {
+  if (manual === true) manualCheck = true;
+  if (upd.state === 'dev') { if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: '개발 버전에서는 업데이트를 확인하지 않아요.' }); manualCheck = false; return; }
+  if (upd.state === 'ready' || upd.state === 'checking' || upd.state === 'downloading') { if (manualCheck && upd.state === 'ready') showSettings(); manualCheck = false; return; }
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+function installUpdate() { if (upd.state !== 'ready') return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
 
 // ---------- 관리 창 ----------
 function createManager() {
@@ -166,7 +186,17 @@ function setOnTop(v) {
 }
 
 // ---------- 트레이 ----------
-function trayImage() { const img = nativeImage.createFromPath(ICON); return img.isEmpty() ? img : img.resize({ width: 16, height: 16 }); }
+function trayImage(dot) {
+  const img = nativeImage.createEmpty();
+  for (const [f, scale] of [['16', 1], ['32', 2]]) {
+    const one = nativeImage.createFromPath(path.join(__dirname, 'assets', `tray${dot ? '-dot' : ''}-${f}.png`));
+    if (!one.isEmpty()) img.addRepresentation({ scaleFactor: scale, buffer: one.toPNG() });
+  }
+  return img;
+}
+let trayDot = null;
+function setTrayIcon() { if (!tray) return; const d = upd.state === 'ready'; if (d === trayDot) return; trayDot = d; tray.setImage(trayImage(d)); tray.setToolTip(d ? `SID 메모 · 새 버전 ${upd.version} 준비됨` : 'SID 메모'); }
+function showSettings() { showManager(); const send = () => manager && !manager.isDestroyed() && manager.webContents.send('openSettings'); if (manager.webContents.isLoading()) manager.webContents.once('did-finish-load', () => setTimeout(send, 50)); else send(); }
 function buildTray() {
   if (!tray) return;
   const u = store.user;
@@ -177,12 +207,14 @@ function buildTray() {
     { type: 'separator' },
     { label: '항상 위', type: 'checkbox', checked: !!settings.onTop, click: i => setOnTop(i.checked) },
     { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => setAutoStart(i.checked) },
-    ...(updateReady ? [{ type: 'separator' }, { label: `업데이트 설치 후 다시 시작 (v${updateReady})`, click: installUpdate }] : []),
+    { type: 'separator' },
+    upd.state === 'ready' ? { label: `● 업데이트 적용하고 다시 시작 (v${upd.version})`, click: installUpdate }
+      : { label: upd.state === 'checking' ? '업데이트 확인 중…' : upd.state === 'downloading' ? `새 버전 받는 중… (v${upd.version || ''})` : '업데이트 확인', enabled: !['checking', 'downloading'].includes(upd.state), click: () => checkUpdate(true) },
+    { label: '설정', click: showSettings },
     { type: 'separator' },
     { label: u ? `${u.email} · ${store.status === 'synced' ? '동기화됨' : store.status === 'syncing' ? '동기화 중' : '오프라인'}` : '로그인 필요', enabled: false },
     { label: '종료', click: () => { quitting = true; app.quit(); } }
   ]));
-  tray.setToolTip('SID 메모');
 }
 
 // ---------- 구글 로그인 (앱 안의 로그인 창에서 토큰을 받음) ----------
@@ -243,6 +275,7 @@ function setupIpc() {
   ipcMain.handle('logout', async () => { for (const [id, w] of stickies) { closingByApp.add(id); w.close(); } await store.signOut(); });
   ipcMain.handle('metrics', () => memUsage());
   ipcMain.handle('installUpdate', () => installUpdate());
+  ipcMain.handle('checkUpdate', () => checkUpdate(true));
   ipcMain.handle('refreshProjects', () => store.loadProjects());
   ipcMain.handle('openUrl', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 }
@@ -256,7 +289,7 @@ app.whenReady().then(() => {
   store.on('change', broadcast);
   setupIpc();
   if (!process.argv.includes('--hidden')) createManager();
-  tray = new Tray(trayImage());
+  tray = new Tray(trayImage(false)); trayDot = false; tray.setToolTip('SID 메모');
   tray.on('click', () => { showAllStickies(); showManager(); });
   buildTray();
   setupUpdater();
