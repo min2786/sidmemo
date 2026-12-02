@@ -1,0 +1,44 @@
+/* SID 메모 데이터 모델 (메인 프로세스와 화면이 함께 씀)
+ * note = { id, title, body, kind:'text'|'list', items:[{id,t,d}], color, pinned, archived,
+ *          trashed, trashedAt, labels:[string], projectId:string|null (sidpms 프로젝트 id),
+ *          taskId:string|null, desk:{on,x,y,w,h}|null (바탕화면 창), createdAt, updatedAt, v:1 }
+ * Supabase: public.memo_notes(id, user_id, data jsonb = note, updated_at) */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Model = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const COLORS = [['yellow', '노랑'], ['green', '초록'], ['pink', '분홍'], ['purple', '보라'], ['blue', '파랑'], ['gray', '회색'], ['charcoal', '먹색']];
+  const CK = COLORS.map(c => c[0]);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+  function norm(n) {
+    if (!n || typeof n !== 'object' || !n.id) return null;
+    const d = n.desk && typeof n.desk === 'object' ? n.desk : null;
+    return {
+      id: String(n.id).replace(/[^\w.~:@+-]/g, '').slice(0, 60) || uid(),
+      title: String(n.title || ''),
+      body: String(n.body || ''),
+      kind: n.kind === 'list' ? 'list' : 'text',
+      items: Array.isArray(n.items) ? n.items.map(i => ({ id: String((i && i.id) || uid()), t: String((i && i.t) || ''), d: !!(i && i.d) })) : [],
+      color: CK.includes(n.color) ? n.color : 'yellow',
+      pinned: !!n.pinned, archived: !!n.archived, trashed: !!n.trashed, trashedAt: num(n.trashedAt, 0),
+      labels: Array.isArray(n.labels) ? [...new Set(n.labels.filter(l => typeof l === 'string' && l.trim()).map(l => l.trim().slice(0, 40)))] : [],
+      projectId: n.projectId ? String(n.projectId).slice(0, 80) : null,
+      taskId: n.taskId ? String(n.taskId).slice(0, 80) : null,
+      desk: d ? { on: !!d.on, x: Math.round(num(d.x, 120)), y: Math.round(num(d.y, 120)), w: Math.min(1600, Math.max(200, Math.round(num(d.w, 280)))), h: Math.min(1600, Math.max(140, Math.round(num(d.h, 260)))) } : null,
+      createdAt: num(n.createdAt, Date.now()), updatedAt: num(n.updatedAt, Date.now()), v: 1
+    };
+  }
+  const isEmpty = n => !n.title.trim() && !n.body.trim() && !n.items.some(i => i.t.trim());
+  function toggleKind(n) {
+    if (n.kind === 'text') {
+      n.items = n.body.split('\n').filter(s => s.trim()).map(t => ({ id: uid(), t: t.replace(/^\s*([-*•]|\[ ?\]|\[x\])\s*/i, ''), d: /^\s*\[x\]/i.test(t) }));
+      if (!n.items.length) n.items = [{ id: uid(), t: '', d: false }];
+      n.kind = 'list'; n.body = '';
+    } else {
+      n.body = n.items.filter(i => i.t.trim()).map(i => (i.d ? '[x] ' : '') + i.t).join('\n');
+      n.items = []; n.kind = 'text';
+    }
+  }
+  return { COLORS, CK, uid, norm, isEmpty, toggleKind };
+});

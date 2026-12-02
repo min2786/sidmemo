@@ -1,0 +1,223 @@
+// SID 메모 - 메인 프로세스: 트레이, 메모별 창(스티커), 관리 창, 단축키, 자동 실행
+const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const Store = require('./store');
+const { norm, uid } = require('./shared/model');
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+app.setAppUserModelId('com.sid.memo');
+
+const R = f => path.join(__dirname, 'renderer', f);
+const ICON = path.join(__dirname, 'assets', 'icon.png');
+let store, manager = null, tray = null, quitting = false;
+const stickies = new Map();          // noteId -> BrowserWindow
+const closingByApp = new Set();
+let settingsFile, settings = { onTop: false };
+
+const loadSettings = () => { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} };
+const saveSettings = () => { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} };
+const autoStart = () => app.getLoginItemSettings().openAtLogin;
+
+const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false };
+
+// ---------- 상태 전달 ----------
+let bcTimer = null;
+function state() { return { ...store.snapshot(), onTop: !!settings.onTop, autoStart: autoStart() }; }
+function broadcast() {
+  if (bcTimer) return;
+  bcTimer = setTimeout(() => {
+    bcTimer = null;
+    syncStickies();
+    const s = state();
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.__memo) w.webContents.send('state', s);
+    buildTray();
+  }, 30);
+}
+
+// ---------- 관리 창 ----------
+function createManager() {
+  manager = new BrowserWindow({
+    width: settings.mw || 1120, height: settings.mh || 760, minWidth: 420, minHeight: 420, show: false,
+    title: 'SID 메모', icon: ICON, autoHideMenuBar: true, backgroundColor: '#eef0f3', webPreferences: webPrefs
+  });
+  manager.__memo = true;
+  manager.setMenuBarVisibility(false);
+  manager.loadFile(R('manager.html'));
+  manager.on('close', e => {
+    const [w, h] = manager.getSize(); settings.mw = w; settings.mh = h; saveSettings();
+    if (!quitting) { e.preventDefault(); manager.hide(); }
+  });
+  manager.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+function showManager() { if (!manager) createManager(); if (manager.isMinimized()) manager.restore(); manager.show(); manager.focus(); }
+
+// ---------- 스티커(메모별 창) ----------
+function onScreen(d) {
+  const disp = screen.getDisplayMatching({ x: d.x, y: d.y, width: d.w, height: d.h }).workArea;
+  const w = Math.min(d.w, disp.width), h = Math.min(d.h, disp.height);
+  const x = Math.min(Math.max(d.x, disp.x), disp.x + disp.width - w);
+  const y = Math.min(Math.max(d.y, disp.y), disp.y + disp.height - h);
+  return { x, y, width: w, height: h };
+}
+function openSticky(id, focus) {
+  const n = store.notes.get(id); if (!n || !n.desk) return;
+  let w = stickies.get(id);
+  if (w && !w.isDestroyed()) { if (focus) { w.show(); w.focus(); } return; }
+  const b = onScreen(n.desk);
+  w = new BrowserWindow({
+    ...b, minWidth: 200, minHeight: 140, frame: false, resizable: true, skipTaskbar: true, show: false,
+    alwaysOnTop: !!settings.onTop, title: n.title || 'SID 메모', icon: ICON, backgroundColor: '#fff7d1',
+    maximizable: false, fullscreenable: false, webPreferences: webPrefs
+  });
+  w.__memo = true; w.__id = id;
+  stickies.set(id, w);
+  w.loadFile(R('sticky.html'), { query: { id } });
+  w.once('ready-to-show', () => { focus ? (w.show(), w.focus()) : w.showInactive(); });
+  let t;
+  const saveBounds = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (w.isDestroyed()) return;
+      const cur = store.notes.get(id); if (!cur || !cur.desk) return;
+      const bb = w.getBounds();
+      if (bb.x === cur.desk.x && bb.y === cur.desk.y && bb.width === cur.desk.w && bb.height === cur.desk.h) return;
+      store.upsert({ ...cur, desk: { on: true, x: bb.x, y: bb.y, w: bb.width, h: bb.height } }); // 위치는 updatedAt을 바꾸지 않음
+    }, 400);
+  };
+  w.on('moved', saveBounds); w.on('resized', saveBounds); w.on('move', saveBounds); w.on('resize', saveBounds);
+  w.on('close', () => {
+    if (closingByApp.has(id) || quitting) return;
+    const cur = store.notes.get(id); // Alt+F4 등으로 닫으면 바탕화면에서 내림
+    if (cur && cur.draft) { store.notes.delete(id); broadcast(); return; }
+    if (cur && cur.desk && cur.desk.on) store.upsert({ ...cur, desk: { ...cur.desk, on: false } });
+  });
+  w.on('closed', () => { if (stickies.get(id) === w) stickies.delete(id); closingByApp.delete(id); });
+}
+function syncStickies() {
+  const want = new Set();
+  if (store.user) for (const n of store.notes.values()) if (n.desk && n.desk.on && !n.trashed && !n.archived) want.add(n.id);
+  for (const id of want) if (!stickies.has(id)) openSticky(id, false);
+  for (const [id, w] of stickies) if (!want.has(id) && !w.isDestroyed()) { closingByApp.add(id); w.close(); }
+  for (const [id, w] of stickies) { const n = store.notes.get(id); if (n && !w.isDestroyed()) w.setTitle(n.title || (n.body || '').split('\n')[0].slice(0, 40) || 'SID 메모'); }
+}
+function newSticky() {
+  if (!store.user) { showManager(); return; }
+  const pt = screen.getCursorScreenPoint(), wa = screen.getDisplayNearestPoint(pt).workArea;
+  const k = stickies.size % 8;
+  const n = norm({
+    id: uid(), kind: 'text', color: 'yellow',
+    desk: { on: true, x: wa.x + Math.round(wa.width / 2 - 140) + k * 28, y: wa.y + Math.round(wa.height / 3) + k * 24, w: 280, h: 260 }
+  });
+  n.draft = true;
+  store.notes.set(n.id, n); // 내용이 생길 때 저장 (빈 메모는 남기지 않음)
+  openSticky(n.id, true);
+  broadcast();
+}
+function showAllStickies() { for (const w of stickies.values()) if (!w.isDestroyed()) { w.showInactive(); w.moveTop(); } }
+function setOnTop(v) {
+  settings.onTop = !!v; saveSettings();
+  for (const w of stickies.values()) if (!w.isDestroyed()) w.setAlwaysOnTop(settings.onTop);
+  broadcast();
+}
+
+// ---------- 트레이 ----------
+function trayImage() { const img = nativeImage.createFromPath(ICON); return img.isEmpty() ? img : img.resize({ width: 16, height: 16 }); }
+function buildTray() {
+  if (!tray) return;
+  const u = store.user;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '새 메모', accelerator: 'Ctrl+Shift+N', click: newSticky },
+    { label: '메모 목록 열기', accelerator: 'Ctrl+Shift+M', click: showManager },
+    { label: '모든 메모 앞으로', click: showAllStickies },
+    { type: 'separator' },
+    { label: '항상 위', type: 'checkbox', checked: !!settings.onTop, click: i => setOnTop(i.checked) },
+    { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => app.setLoginItemSettings({ openAtLogin: i.checked, args: ['--hidden'] }) },
+    { type: 'separator' },
+    { label: u ? `${u.email} · ${store.status === 'synced' ? '동기화됨' : store.status === 'syncing' ? '동기화 중' : '오프라인'}` : '로그인 필요', enabled: false },
+    { label: '종료', click: () => { quitting = true; app.quit(); } }
+  ]));
+  tray.setToolTip('SID 메모');
+}
+
+// ---------- 구글 로그인 (앱 안의 로그인 창에서 토큰을 받음) ----------
+function googleLogin() {
+  return new Promise(resolve => {
+    const win = new BrowserWindow({ width: 480, height: 680, title: 'Google 로그인', icon: ICON, parent: manager || undefined, modal: false, autoHideMenuBar: true,
+      webPreferences: { partition: 'auth-' + Date.now(), contextIsolation: true, sandbox: true } });
+    win.webContents.setUserAgent(win.webContents.getUserAgent().replace(/\s?(Electron|SIDMemo|sidmemo)\/\S+/gi, ''));
+    let done = false;
+    const check = async (e, url) => {
+      if (done || !/[#&?]access_token=|[#&?]error=/.test(url)) return;
+      done = true; if (e && e.preventDefault) e.preventDefault();
+      const r = await store.setSessionFromUrl(url);
+      if (!win.isDestroyed()) win.close();
+      resolve(r);
+    };
+    win.webContents.on('will-redirect', check);
+    win.webContents.on('will-navigate', check);
+    win.webContents.on('did-navigate', (e, url) => check(null, url));
+    win.webContents.on('did-redirect-navigation', (e, url) => check(null, url));
+    win.on('closed', () => { if (!done) resolve({ error: '로그인 창을 닫았습니다' }); });
+    win.loadURL(store.googleUrl());
+  });
+}
+
+// ---------- IPC ----------
+function setupIpc() {
+  ipcMain.handle('state', () => state());
+  ipcMain.handle('upsert', (_e, n) => {
+    const cur = n && store.notes.get(n.id);
+    if (cur && cur.draft) { // 새 바탕화면 메모: 내용이 생기면 저장 시작
+      const nn = norm(n); if (!nn || require('./shared/model').isEmpty(nn)) { store.notes.set(nn.id, Object.assign(nn, { draft: true })); broadcast(); return; }
+    }
+    store.upsert(n);
+  });
+  ipcMain.handle('remove', (_e, id) => { const c = store.notes.get(id); if (c && c.draft) { store.notes.delete(id); broadcast(); } else store.remove(id); });
+  ipcMain.handle('labels', (_e, l) => store.setLabels(Array.isArray(l) ? l : []));
+  ipcMain.handle('openSticky', (_e, id) => {
+    const n = store.notes.get(id); if (!n) return;
+    if (!n.desk || !n.desk.on) {
+      const pt = screen.getCursorScreenPoint(), wa = screen.getDisplayNearestPoint(pt).workArea;
+      const d = n.desk || { x: wa.x + Math.round(wa.width / 2 - 140), y: wa.y + Math.round(wa.height / 3), w: 280, h: 260 };
+      store.upsert({ ...n, archived: false, desk: { ...d, on: true } });
+    }
+    openSticky(id, true);
+  });
+  ipcMain.handle('hideSticky', (_e, id) => {
+    const n = store.notes.get(id); if (!n) return;
+    if (n.draft) { store.notes.delete(id); broadcast(); return; }
+    if (n.desk) store.upsert({ ...n, desk: { ...n.desk, on: false } });
+  });
+  ipcMain.handle('newSticky', () => newSticky());
+  ipcMain.handle('openManager', () => showManager());
+  ipcMain.handle('setOnTop', (_e, v) => setOnTop(v));
+  ipcMain.handle('setAutoStart', (_e, v) => { app.setLoginItemSettings({ openAtLogin: !!v, args: ['--hidden'] }); broadcast(); });
+  ipcMain.handle('login', (_e, { email, password }) => store.signInPassword(String(email || ''), String(password || '')));
+  ipcMain.handle('loginGoogle', () => googleLogin());
+  ipcMain.handle('logout', async () => { for (const [id, w] of stickies) { closingByApp.add(id); w.close(); } await store.signOut(); });
+  ipcMain.handle('refreshProjects', () => store.loadProjects());
+  ipcMain.handle('openUrl', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
+}
+
+// ---------- 시작 ----------
+app.on('second-instance', () => showManager());
+app.whenReady().then(() => {
+  settingsFile = path.join(app.getPath('userData'), 'settings.json');
+  loadSettings();
+  store = new Store(app.getPath('userData'));
+  store.on('change', broadcast);
+  setupIpc();
+  createManager();
+  tray = new Tray(trayImage());
+  tray.on('click', () => { showAllStickies(); showManager(); });
+  buildTray();
+  try { globalShortcut.register('Control+Shift+N', newSticky); } catch {}
+  try { globalShortcut.register('Control+Shift+M', showManager); } catch {}
+  const hidden = process.argv.includes('--hidden');
+  manager.once('ready-to-show', () => { if (!hidden || !store.user) showManager(); });
+  broadcast();
+});
+app.on('before-quit', () => { quitting = true; if (store) store.flush(); });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { /* 트레이에 남아 있음 */ });
