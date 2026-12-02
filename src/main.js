@@ -111,10 +111,8 @@ function noTaskbar(w) {
 function createManager() {
   manager = new BrowserWindow({
     width: settings.mw || 1120, height: settings.mh || 760, minWidth: 420, minHeight: 420, show: false,
-    title: 'SID 메모', icon: ICON, autoHideMenuBar: true, backgroundColor: '#f5f6f1', skipTaskbar: true, webPreferences: webPrefs
-  });
-  noTaskbar(manager);
-  manager.on('minimize', () => { if (!manager.isDestroyed()) { manager.restore(); manager.hide(); } }); // 작업표시줄이 없으니 최소화 = 트레이로 숨기기
+    title: 'SID 메모', icon: ICON, autoHideMenuBar: true, backgroundColor: '#f5f6f1', webPreferences: webPrefs
+  }); // 관리 창은 작업표시줄에 표시 (메모 창들은 숨김)
   manager.__memo = true;
   manager.setMenuBarVisibility(false);
   manager.loadFile(R('manager.html'));
