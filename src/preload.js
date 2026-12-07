@@ -15,8 +15,6 @@ contextBridge.exposeInMainWorld('memo', {
   login: (email, password) => inv('login', { email, password }),
   loginGoogle: () => inv('loginGoogle'),
   logout: () => inv('logout'),
-  refreshProjects: () => inv('refreshProjects'),
-  openUrl: u => inv('openUrl', u),
   installUpdate: () => inv('installUpdate'),
   metrics: () => inv('metrics'),
   checkUpdate: () => inv('checkUpdate'),

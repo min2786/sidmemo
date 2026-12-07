@@ -25,10 +25,11 @@ const loadSettings = () => { try { settings = { ...settings, ...JSON.parse(fs.re
 const saveSettings = () => { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} };
 // 윈도우 시작 프로그램: 등록과 확인에 같은 path/args를 넘겨야 상태를 제대로 읽음
 const LOGIN = { path: process.execPath, args: ['--hidden'] };
-const autoStart = () => { try { const r = app.getLoginItemSettings(LOGIN); return !!(r.openAtLogin || r.executableWillLaunchAtLogin); } catch { return !!settings.autoStart; } };
+let autoStartVal = null; // 레지스트리 읽기는 시작할 때와 바꿀 때만
+const autoStart = () => { if (autoStartVal === null) { try { const r = app.getLoginItemSettings(LOGIN); autoStartVal = !!(r.openAtLogin || r.executableWillLaunchAtLogin); } catch { autoStartVal = !!settings.autoStart; } } return autoStartVal; };
 function setAutoStart(v) {
   try { app.setLoginItemSettings({ ...LOGIN, openAtLogin: !!v, enabled: !!v }); } catch (e) { console.error('autostart', e.message); }
-  settings.autoStart = !!v; saveSettings(); broadcast();
+  settings.autoStart = !!v; saveSettings(); autoStartVal = null; broadcast();
 }
 
 const webPrefs = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, enableWebSQL: false, v8CacheOptions: 'bypassHeatCheck' };
@@ -43,7 +44,7 @@ function broadcast() {
     syncStickies();
     const s = state();
     // 관리 창: 전체 상태 / 메모 창: 자기 메모가 바뀌었을 때만 그 메모 하나
-    if (manager && !manager.isDestroyed()) manager.webContents.send('state', s);
+    if (manager && !manager.isDestroyed() && manager.isVisible() && !manager.isMinimized()) manager.webContents.send('state', s);
     for (const [id, w] of stickies) {
       if (w.isDestroyed()) continue;
       const n = store.notes.get(id); if (!n) continue;
@@ -119,6 +120,8 @@ function createManager() {
   manager.on('close', e => {
     const [w, h] = manager.getSize(); settings.mw = w; settings.mh = h; saveSettings();
   });
+  const resend = () => { if (manager && !manager.isDestroyed()) manager.webContents.send('state', state()); };
+  manager.on('show', resend); manager.on('restore', resend);
   manager.on('closed', () => { manager = null; }); // 닫으면 완전히 해제 (트레이에서 다시 열면 새로 만듦)
   manager.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
@@ -218,9 +221,12 @@ function trayImage(dot) {
 let trayDot = null;
 function setTrayIcon() { if (!tray) return; const d = upd.state === 'ready'; if (d === trayDot) return; trayDot = d; tray.setImage(trayImage(d)); tray.setToolTip(d ? `SID 메모 · 새 버전 ${upd.version} 준비됨` : 'SID 메모'); }
 function showSettings() { showManager(); const send = () => manager && !manager.isDestroyed() && manager.webContents.send('openSettings'); if (manager.webContents.isLoading()) manager.webContents.once('did-finish-load', () => setTimeout(send, 50)); else send(); }
+let trayKey = '';
 function buildTray() {
   if (!tray) return;
   const u = store.user;
+  const key = JSON.stringify([u && u.email, store.status, settings.onTop, autoStart(), upd.state, upd.version]);
+  if (key === trayKey) return; trayKey = key;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '새 메모', accelerator: 'Ctrl+Shift+N', click: newSticky },
     { label: '메모 목록 열기', accelerator: 'Ctrl+Shift+M', click: showManager },
@@ -297,8 +303,6 @@ function setupIpc() {
   ipcMain.handle('metrics', () => memUsage());
   ipcMain.handle('installUpdate', () => installUpdate());
   ipcMain.handle('checkUpdate', () => checkUpdate(true));
-  ipcMain.handle('refreshProjects', () => store.loadProjects());
-  ipcMain.handle('openUrl', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 }
 
 // ---------- 시작 ----------

@@ -13,9 +13,8 @@ const P = {
   rows: '<rect x="4" y="5" width="16" height="5" rx="1"/><rect x="4" y="14" width="16" height="5" rx="1"/>', chk: '<path d="m5 12 5 5 9-10"/>',
   cp: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', mon: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
-  back: '<path d="M15 18l-6-6 6-6"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', top: '<path d="M5 4h14M12 20V9M7 13l5-5 5 5"/>', pow: '<path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/>', sync: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>'
+  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', top: '<path d="M5 4h14M12 20V9M7 13l5-5 5 5"/>'
 };
 const I = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
 const $ = s => document.querySelector(s);

@@ -6,6 +6,8 @@ const pname = id => { const p = S.projects.find(x => x.id === id); return p ? p.
 const save = n => { if (!n.draft) memo.upsert(JSON.parse(JSON.stringify(n))); };
 const touch = n => { n.updatedAt = Date.now(); };
 
+let rq = 0; // 상태가 연달아 와도 한 프레임에 한 번만 그림
+const renderSoon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); };
 function apply(s) {
   S.notes = s.notes.filter(n => !n.draft).map(n => (S.ed && S.ed.id === n.id ? S.ed : n));
   Object.assign(S, { labels: s.labels, projects: s.projects, user: s.user, onTop: s.onTop, autoStart: s.autoStart, status: s.status, pending: s.pending, authReady: s.authReady, upd: s.upd || {}, version: s.version, notesCount: s.notes.filter(n => !n.draft && !n.trashed).length });
@@ -14,7 +16,7 @@ function apply(s) {
   st.className = 'pill ' + (S.status === 'synced' ? 'ok' : S.status === 'offline' ? 'err' : '');
   st.querySelector('span').textContent = S.status === 'synced' ? (S.pending ? '저장 중…' : '동기화됨') : S.status === 'syncing' ? '동기화 중…' : S.status === 'signed-out' ? '로그인 필요' : `오프라인${S.pending ? ` · 대기 ${S.pending}개` : ''}`;
   st.title = off ? '인터넷이 연결되면 자동으로 올라갑니다' : '';
-  render();
+  renderSoon();
 }
 memo.onState(apply);
 memo.state().then(apply);
@@ -139,10 +141,12 @@ function openEd(n) {
   S.ed = n; drawEd(); $('#ov').classList.add('on');
   if (S.edNew) { const f = n.kind === 'list' ? $('#win .it input[type=text]') : $('#win textarea'); f && f.focus(); }
 }
+let edT = 0; // 편집기 입력은 잠깐 모았다가 한 번에 저장
+const edFlush = () => { if (edT) { clearTimeout(edT); edT = 0; if (S.ed && S.notes.includes(S.ed)) save(S.ed); } };
 function edChanged() {
   const n = S.ed; touch(n);
   if (!S.notes.includes(n)) { if (isEmpty(n)) return; S.notes.unshift(n); }
-  save(n); const w = $('#win .when'); if (w) w.textContent = '수정됨 ' + when(n.updatedAt);
+  clearTimeout(edT); edT = setTimeout(() => { edT = 0; save(n); }, 250); const w = $('#win .when'); if (w) w.textContent = '수정됨 ' + when(n.updatedAt);
 }
 function drawEd() {
   const n = S.ed, w = $('#win'); w.className = 'win c-' + n.color; w.style.cssText = textStyle(n);
@@ -183,7 +187,7 @@ $('#win').addEventListener('click', e => {
   act(a, n, b);
 });
 function closeEd(discard) {
-  const n = S.ed; if (!n) return; $('#ov').classList.remove('on'); $('#pop').classList.remove('on');
+  const n = S.ed; if (!n) return; edFlush(); $('#ov').classList.remove('on'); $('#pop').classList.remove('on');
   if (discard !== true && S.notes.includes(n)) {
     if (isEmpty(n)) { memo.remove(n.id); toast('빈 메모를 삭제했습니다'); }
     else { if (n.kind === 'list') { const k = n.items.filter(i => i.t.trim() || i.d); if (k.length && k.length !== n.items.length) { n.items = k; save(n); } } }

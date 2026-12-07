@@ -21,16 +21,16 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .c-blue{--nh:light-dark(#9fd6ff,#4f9fd8);--nb:light-dark(#e3f2ff,#233548);--ni:var(--ink)}
 .c-gray{--nh:light-dark(#d6d6d6,#7d7d7d);--nb:light-dark(#f4f4f3,#2f2f30);--ni:var(--ink)}
 .c-charcoal{--nh:#1f1f1f;--nb:#3d3d3f;--ni:#f3f3f3}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px max(2vw,14px);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;white-space:nowrap}
-.logo{width:28px;height:28px;border-radius:6px;background:#ffe46b;position:relative;box-shadow:inset 0 5px 0 #f5c400}
+
+
+
 .search{flex:1;max-width:640px;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:0 12px;height:40px}
 .search input{flex:1;border:0;background:none;font-size:16px;outline:none;height:38px}
 .ib{width:40px;height:40px;display:grid;place-items:center;border-radius:6px;color:inherit}
 .ib:hover{background:var(--hover)}
 .pill{font-size:12.5px;color:var(--mut);white-space:nowrap;display:flex;align-items:center;gap:6px}
 .pill b{width:8px;height:8px;border-radius:50%;background:#9aa0a6}.pill.ok b{background:#2fb344}.pill.err b{background:#e5484d}
-.wrap{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 61px)}
+
 nav{background:var(--rail);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
 nav .h{font-size:12.5px;color:var(--mut);padding:14px 12px 4px;display:flex;justify-content:space-between}
 nav button.n{display:flex;align-items:center;gap:12px;width:100%;text-align:start;padding:0 12px;height:40px;border-radius:6px;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -39,7 +39,7 @@ nav button.n.on{background:var(--hover);font-weight:600}
 nav button.n.on::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:2px;background:var(--acc)}
 nav .cnt{margin-left:auto;color:var(--mut);font-size:12.5px;font-weight:400}
 nav .tip{font-size:12.5px;color:var(--mut);padding:2px 12px 6px;line-height:1.45}
-nav .tools{margin-top:auto;border-top:1px solid var(--line);padding-top:8px}
+
 main{padding:22px max(2.4vw,14px) 80px}
 .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px}
 .top h1{font-size:26px;line-height:1.1;margin:0;font-weight:600}
@@ -109,21 +109,20 @@ main{padding:22px max(2.4vw,14px) 80px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,30px);opacity:0;z-index:100;background:#2b2b2b;color:#fff;border-radius:8px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 30px #0005;transition:.2s;pointer-events:none;max-width:calc(100vw - 24px)}
 .toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
 .toast button{color:#60cdff;font-weight:600;height:36px;padding:0 10px;border-radius:6px}
-@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}
+@media(max-width:760px){
 nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px 8px;gap:4px}
-nav .h,nav .tip{display:none}nav button.n{width:auto;flex:none}nav .tools{margin:0;border:0;padding:0;display:flex;gap:4px}
-nav button.n.on::before{left:12px;right:12px;top:auto;bottom:2px;width:auto;height:3px}
-.brand span,.pill span{display:none}.card .pin,.card .acts{opacity:1}}
+nav .h,nav .tip{display:none}nav button.n{width:auto;flex:none}
+nav button.n.on::before{left:12px;right:12px;top:auto;bottom:2px;width:auto;height:3px}.pill span{display:none}.card .pin,.card .acts{opacity:1}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* 관리 창 추가 */
-.wrap{min-height:calc(100vh - 61px)}
-nav .tg2{display:flex;align-items:center;gap:12px;width:100%;padding:0 12px;height:40px;border-radius:6px;text-align:start;white-space:nowrap}
-nav .tg2:hover{background:var(--hover)}
-.sw2{margin-left:auto;width:36px;height:20px;border-radius:10px;background:var(--line);position:relative;flex:none;transition:background .15s}
-.sw2::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
-.tg2.on .sw2{background:var(--acc)}.tg2.on .sw2::after{left:19px}
-nav .who{font-size:12.5px;color:var(--mut);padding:6px 12px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+
+
+
+
+
+
 .meta select{height:30px;border:1px solid color-mix(in srgb,var(--ni) 22%,transparent);background:color-mix(in srgb,var(--nb) 70%,#fff0);color:inherit;border-radius:6px;padding:0 6px;font:inherit;font-size:14px;max-width:240px}
 .login{position:fixed;inset:0;z-index:50;display:none;place-items:center;background:var(--bg);padding:24px}
 .login.on{display:grid}
@@ -134,7 +133,7 @@ nav .who{font-size:12.5px;color:var(--mut);padding:6px 12px 2px;overflow:hidden;
 .login .btn{width:100%;justify-content:center;margin-top:14px}
 .login .or{text-align:center;color:var(--mut);font-size:12.5px;margin:16px 0 0}
 .login .err{color:#d13438;font-size:13.5px;min-height:20px;margin-top:10px}
-.logo{width:28px;height:28px;border-radius:6px;background:#ffe46b;box-shadow:inset 0 5px 0 #f5c400}
+
 
 /* 스티커 창 */
 html.st,html.st body{height:100%;background:var(--nb);overflow:hidden}
@@ -157,7 +156,7 @@ body:hover .sttl:placeholder-shown{height:auto;padding-top:8px;opacity:1}
 .smenu button.mi{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px;border-radius:6px;text-align:start;font-size:14px;white-space:nowrap}
 .smenu button.mi:hover{background:var(--hover)}
 .smenu button.mi.on::after{content:"켜짐";margin-left:auto;font-size:12px;color:var(--acc)}
-.tools .tg2>span:not(.sw2){overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+
 
 /* 글자 크기·색 */
 .card .in{font-size:min(var(--fs,15px),22px);color:var(--tc,inherit)}
@@ -186,7 +185,7 @@ nav button.n.on{background:var(--sel);color:var(--selTx);font-weight:600}
 nav button.n.on::before{display:none}
 nav button.n.on .cnt{color:inherit;font-weight:500}
 nav .h{font-size:12px;padding:16px 12px 6px}
-nav .dot{width:8px;height:8px;border-radius:50%;flex:none;margin:0 5px}
+
 .navrow{display:flex;gap:4px;padding-top:12px}.navrow button.n{flex:1;font-size:13.5px;gap:8px}
 .setb{margin-top:auto;display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);font-size:14.5px;font-weight:500;text-align:start;flex:none}
 .setb:hover{background:var(--hover)}
@@ -213,21 +212,21 @@ main{flex:1;overflow:auto;padding:20px 28px 60px}
 .toast button{color:var(--lime)}
 @media(max-width:760px){#nav{width:200px}}
 /* ===== 설정 ===== */
-.settings{position:fixed;inset:0;z-index:40;display:none;background:var(--bg)}
-body.set .settings{display:flex}
-.settings aside{width:300px;flex:none;background:#3c3c3c;color:#f3f3ee;display:flex;flex-direction:column;padding:28px;gap:18px}
-.settings aside .back{display:flex;align-items:center;gap:8px;color:#d9e88a;font-size:14px;height:36px;align-self:flex-start;padding:0 8px 0 0;border-radius:6px}
-.settings aside .back:hover{color:#fff}
-.settings aside h1{margin:6px 0 0;font-size:30px;font-weight:700}
-.settings .ver{display:flex;align-items:center;gap:14px;padding:16px;border-radius:10px;background:#474747}
-.settings .ver img{width:30px;height:40px;object-fit:contain}
-.settings .ver small{display:block;font-size:12.5px;color:#c9cbbf}
-.settings .snav{display:flex;flex-direction:column;gap:2px}
-.settings .snav button{height:38px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:8px;color:#e3e5dc;font-size:14px;text-align:start}
-.settings .snav button:hover{background:#4a4a4a}
-.settings .snav .rd{width:7px;height:7px;border-radius:50%;background:#ff5a5f}
-.settings .foot{margin-top:auto;font-size:12.5px;color:#c9cbbf;line-height:1.6}
-.settings .body{flex:1;min-width:0;overflow:auto;padding:28px 40px 40px;display:flex;flex-direction:column;gap:16px}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 .card2{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
 .card2 h2{margin:0;font-size:13px;font-weight:600;color:var(--mut)}
 .upd{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
@@ -241,12 +240,11 @@ body.set .settings{display:flex}
 .swi::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
 .swi[aria-checked=true]{background:var(--tog)}.swi[aria-checked=true]::after{left:23px}
 kbd{font:inherit;font-size:12px;padding:2px 7px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--bg);white-space:nowrap}
-.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+
 .acct{display:flex;align-items:center;gap:12px;margin:12px 0}
 .av{width:40px;height:40px;border-radius:50%;background:var(--lime);color:#2b2b2b;display:grid;place-items:center;font-weight:700;flex:none}
 .spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
-@media(max-width:760px){.settings aside{width:220px;padding:20px}}
 
 /* ===== v1.0.6: 설정을 메인 영역에, 왼쪽 메뉴 스위치, 메모리 그래픽 ===== */
 .setb.on{background:var(--sel);color:var(--selTx);font-weight:600;border-color:transparent}
