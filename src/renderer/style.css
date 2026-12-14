@@ -269,3 +269,32 @@ body.set .topbar .search,body.set #lay{visibility:hidden}
 .spark{display:block;width:100%;height:64px;border-bottom:1px solid var(--line)}
 .memax{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:6px}
 .tgl[aria-checked=true] .swi{background:var(--tog)}.tgl[aria-checked=true] .swi::after{left:23px}
+
+/* ===== v1.0.11: 이미지 첨부 ===== */
+.im{position:relative;margin:0;border-radius:6px;overflow:hidden;background:#0000000d}
+.im img{display:block;width:100%;height:auto}
+.im .imx{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:#000b;color:#fff;display:grid;place-items:center;opacity:0;transition:opacity .12s}
+.im .imx svg{width:14px;height:14px}
+.im:hover .imx,.im:focus-within .imx{opacity:1}
+.simgs{flex:none;max-height:55%;overflow:auto;padding:0 10px 10px;display:grid;gap:8px}
+.simgs:empty{display:none}
+.simgs .im img{max-height:420px;object-fit:contain}
+.imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:6px 0 12px}
+.imgs:empty{display:none}
+.imgs .im img{height:120px;object-fit:cover;cursor:zoom-in}
+.card .cov{position:relative;max-height:170px;overflow:hidden;background:#0000000d}
+.card .cov img{display:block;width:100%;max-height:170px;object-fit:cover}
+.card .cov em{position:absolute;right:8px;bottom:8px;font-style:normal;font-size:12px;color:#fff;background:#000b;padding:1px 9px;border-radius:999px}
+.lbx{position:fixed;inset:0;z-index:70;background:#000c;display:none;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+.lbx.on{display:flex}
+.lbx img{max-width:100%;max-height:100%;border-radius:6px;box-shadow:0 10px 40px #0008;background:#fff}
+
+/* ===== v1.0.11: 자동 백업 ===== */
+.sgrid .bk{grid-column:1/-1}
+.btn.sm{height:32px;padding:0 12px;font-size:13px}
+.meta2.warn{color:#b4232a}.meta2.small{font-size:12.5px;margin:12px 0 0}
+.bkdir{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:13px;color:var(--mut)}
+.bkdir span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bklist{margin-top:14px;border-top:1px solid var(--line)}
+.bkr{display:flex;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bkr .d{flex:1}.bkr .c{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}

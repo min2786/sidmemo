@@ -57,8 +57,8 @@ function card(n) {
   const tr = n.trashed, on = n.desk && n.desk.on;
   const acts = tr ? `<button class="ib" data-act="restore" title="복원">${I('res')}</button><button class="ib" data-act="purge" title="영구 삭제">${I('x')}</button>` :
     `<button class="ib" data-act="desk" title="${on ? '바탕화면에서 내리기' : '바탕화면에 띄우기'}">${I('mon')}</button><button class="ib" data-act="color" title="색상">${I('pal')}</button><button class="ib" data-act="archive" title="${n.archived ? '보관 해제' : '보관'}">${I('arc')}</button><button class="ib" data-act="trash" title="삭제">${I('del')}</button>`;
-  return `<article class="card c-${n.color}" data-id="${esc(n.id)}" tabindex="0"><div class="strip"></div>${tr ? '' : `<button class="ib pin${n.pinned ? ' on' : ''}" data-act="pin" title="${n.pinned ? '고정 해제' : '고정'}">${I('pin')}</button>`}
-<div class="in" style="${textStyle(n)}">${n.title ? `<h3>${hl(n.title)}</h3>` : ''}${body || (n.title ? '' : '<div class="tx" style="opacity:.5">빈 메모</div>')}
+  return `<article class="card c-${n.color}" data-id="${esc(n.id)}" tabindex="0"><div class="strip"></div>${n.images.length ? `<div class="cov"><img src="${imgUrl(n.images[0])}" alt="" loading="lazy">${n.images.length > 1 ? `<em>+${n.images.length - 1}</em>` : ''}</div>` : ''}${tr ? '' : `<button class="ib pin${n.pinned ? ' on' : ''}" data-act="pin" title="${n.pinned ? '고정 해제' : '고정'}">${I('pin')}</button>`}
+<div class="in" style="${textStyle(n)}">${n.title ? `<h3>${hl(n.title)}</h3>` : ''}${body || (n.title || n.images.length ? '' : '<div class="tx" style="opacity:.5">빈 메모</div>')}
 ${n.labels.length || n.projectId || on ? `<div class="chips">${on ? '<span class="chip">바탕화면</span>' : ''}${n.projectId ? `<span class="chip pj">${esc(pname(n.projectId))}</span>` : ''}${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}</div><div class="acts">${acts}</div></article>`;
 }
 function render() {
@@ -153,8 +153,8 @@ function drawEd() {
   const labs = [...new Set([...allLabels(), ...n.labels])], on = n.desk && n.desk.on;
   const prjOpts = S.projects.map(p => `<option value="${esc(p.id)}"${n.projectId === p.id ? ' selected' : ''}>${esc(p.name)}${p.state ? ' · ' + esc(p.state) : ''}</option>`).join('');
   const orphan = n.projectId && !S.projects.some(p => p.id === n.projectId) ? `<option value="${esc(n.projectId)}" selected>${esc(n.projectId)}</option>` : '';
-  w.innerHTML = `<div class="bar"><button class="ib${n.pinned ? ' on' : ''}" data-e="pin" title="고정">${I('pin')}</button><button class="ib" data-e="kind" title="${n.kind === 'list' ? '일반 메모로' : '체크리스트로'}">${I(n.kind === 'list' ? 'txt' : 'lst')}</button><button class="ib" data-e="color" data-act="color" title="색상">${I('pal')}</button><button class="ib${on ? ' on' : ''}" data-e="desk" title="바탕화면에 띄우기">${I('mon')}</button><button class="ib${n.archived ? ' on' : ''}" data-e="archive" title="보관">${I('arc')}</button><button class="ib" data-e="trash" title="삭제">${I('del')}</button><span class="sp"></span><button class="ib" data-e="close" title="닫기 (Esc)">${I('x')}</button></div>
-<div class="sc"><input class="ttl" placeholder="제목" value="${esc(n.title)}">${n.kind === 'list' ? `<div class="items">${itemsHtml(n)}</div>` : `<textarea placeholder="메모 작성…">${esc(n.body)}</textarea>`}</div>
+  w.innerHTML = `<div class="bar"><button class="ib${n.pinned ? ' on' : ''}" data-e="pin" title="고정">${I('pin')}</button><button class="ib" data-e="kind" title="${n.kind === 'list' ? '일반 메모로' : '체크리스트로'}">${I(n.kind === 'list' ? 'txt' : 'lst')}</button><button class="ib" data-e="img" title="이미지 붙이기 (Ctrl+V)">${I('img')}</button><button class="ib" data-e="color" data-act="color" title="색상">${I('pal')}</button><button class="ib${on ? ' on' : ''}" data-e="desk" title="바탕화면에 띄우기">${I('mon')}</button><button class="ib${n.archived ? ' on' : ''}" data-e="archive" title="보관">${I('arc')}</button><button class="ib" data-e="trash" title="삭제">${I('del')}</button><span class="sp"></span><button class="ib" data-e="close" title="닫기 (Esc)">${I('x')}</button></div>
+<div class="sc"><input class="ttl" placeholder="제목" value="${esc(n.title)}">${n.kind === 'list' ? `<div class="items">${itemsHtml(n)}</div>` : `<textarea placeholder="메모 작성…">${esc(n.body)}</textarea>`}<div class="imgs" id="imgs">${imgsHtml(n)}</div></div>
 <div class="meta"><div class="row"><span class="k">라벨</span>${labs.map(l => `<button class="tg${n.labels.includes(l) ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}<input id="nl" placeholder="+ 새 라벨" maxlength="40"></div>
 <div class="row"><span class="k">글자</span>${fontCtl(n, 16)}</div>
 <div class="row"><span class="k">글자 색</span>${colorCtl(n)}</div>
@@ -176,6 +176,14 @@ $('#win').addEventListener('keydown', e => {
 });
 $('#win').addEventListener('click', e => {
   const n = S.ed, f = e.target.closest('[data-fs]'), tc = e.target.closest('[data-tc]');
+  const ix = e.target.closest('[data-imx]'), im = e.target.closest('.im img');
+  if (ix) {
+    const idx = n.images.findIndex(i => i.id === ix.closest('.im').dataset.im); if (idx < 0) return;
+    const [img] = n.images.splice(idx, 1); edChanged(); redrawImgs();
+    toast('이미지를 삭제했습니다', () => { n.images.splice(Math.min(idx, n.images.length), 0, img); edChanged(); redrawImgs(); });
+    return;
+  }
+  if (im) { $('#lbx img').src = im.src; $('#lbx').classList.add('on'); return; }
   if (f || tc) { if (f) stepFont(n, +f.dataset.fs, 16); else n.textColor = tc.dataset.tc || null; edChanged(); drawEd(); render(); return; }
   const b = e.target.closest('[data-e],[data-l]'); if (!b) return;
   if (b.dataset.l !== undefined) { const l = b.dataset.l; n.labels = n.labels.includes(l) ? n.labels.filter(x => x !== l) : [...n.labels, l]; edChanged(); b.classList.toggle('on'); renderNav(); return; }
@@ -183,9 +191,28 @@ $('#win').addEventListener('click', e => {
   if (a === 'close') return closeEd();
   if (a === 'kind') { toggleKind(n); edChanged(); drawEd(); return; }
   if (a === 'color') return openPop(b, n);
+  if (a === 'img') return $('#imgin').click();
   if (!S.notes.includes(n)) { if (a === 'trash') return closeEd(true); touch(n); S.notes.unshift(n); save(n); }
   act(a, n, b);
 });
+/* 이미지 첨부: 편집기에서 Ctrl+V·끌어놓기·버튼, 목록에서 Ctrl+V 하면 이미지가 든 새 메모 */
+const redrawImgs = () => { const box = $('#win #imgs'); if (box) box.innerHTML = imgsHtml(S.ed); };
+async function addEdImages(files) {
+  if (!S.ed || !files.length) return;
+  const r = await attachImages(() => S.ed, files);
+  if (r.added) { edChanged(); redrawImgs(); }
+  if (r.added || r.skipped) toast(attachMsg(r));
+}
+function takeImages(files, e) {
+  if (!files.length || (e.target && e.target.id === 'q') || S.view === 'settings' || !S.user) return;
+  if (!S.ed) { if (S.view === 'trash' || S.view === 'archive') return; newNote('text'); }
+  e.preventDefault(); addEdImages(files);
+}
+document.addEventListener('paste', e => takeImages(clipImages(e), e));
+document.addEventListener('drop', e => takeImages(dropImages(e), e));
+$('#imgin').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addEdImages(f); };
+$('#lbx').onclick = () => $('#lbx').classList.remove('on');
+
 function closeEd(discard) {
   const n = S.ed; if (!n) return; edFlush(); $('#ov').classList.remove('on'); $('#pop').classList.remove('on');
   if (discard !== true && S.notes.includes(n)) {
@@ -196,7 +223,7 @@ function closeEd(discard) {
 }
 $('#ov').addEventListener('pointerdown', e => { if (e.target.id === 'ov') closeEd(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on'); if (S.ed) return closeEd(); if (S.view === 'settings') return openSettings(false); return; }
+  if (e.key === 'Escape') { if ($('#lbx').classList.contains('on')) return $('#lbx').classList.remove('on'); if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on'); if (S.ed) return closeEd(); if (S.view === 'settings') return openSettings(false); return; }
   if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N') && !S.ed) { e.preventDefault(); newNote('text'); }
 });
@@ -210,6 +237,7 @@ $('#imp').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const d = JSON.parse(await f.text()); const arr = (Array.isArray(d) ? d : d.notes || []).map(norm).filter(Boolean); let add = 0;
+    await memo.backupNow().catch(() => {}); // 가져오기 전에 지금 상태를 백업
     for (const n of arr) { const c = find(n.id); if (c) { if (n.updatedAt > c.updatedAt) memo.upsert(n); } else { memo.upsert(n); add++; } }
     if (Array.isArray(d.labels)) memo.labels([...new Set([...S.labels, ...d.labels.filter(x => typeof x === 'string')])]);
     toast(`새 메모 ${add}개를 가져왔습니다`);
@@ -232,7 +260,7 @@ setInterval(memTick, 10000); setTimeout(memTick, 1500); document.addEventListene
 /* ---------- 설정 (메인 영역에 표시) ---------- */
 let prevView = 'notes';
 function openSettings(on) {
-  if (on) { if (S.view !== 'settings') prevView = S.view; S.view = 'settings'; if (S.ed) closeEd(); render(); memTick(); $('#main').scrollTop = 0; }
+  if (on) { if (S.view !== 'settings') prevView = S.view; S.view = 'settings'; if (S.ed) closeEd(); render(); memTick(); loadBk(); $('#main').scrollTop = 0; }
   else { S.view = prevView || 'notes'; render(); }
 }
 function updText(u) {
@@ -258,6 +286,17 @@ function memHtml() {
     ${pts ? `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="최근 메모리 변화"><polyline points="0,${H} ${pts} ${W},${H}" fill="rgba(143,181,27,.16)" stroke="none"/><polyline points="${pts}" fill="none" stroke="#8fb51b" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="memax"><span>최근 ${Math.round(memHist.length * 10 / 60) || 1}분</span><span>최대 ${Math.max(...memHist)}MB</span></div>` : ''}`;
 }
 function drawMem() { const el = $('#memcard'); if (el) el.innerHTML = memHtml(); }
+const fmtSize = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB');
+async function loadBk() { try { S.bk = await memo.backupInfo(); } catch {} if (S.view === 'settings') renderSoon(); }
+function bkHtml() {
+  const b = S.bk; if (!b) return '<p class="meta2">불러오는 중…</p>';
+  const last = b.last.at ? `마지막 백업 ${when(b.last.at)} · 메모 ${b.last.count}개` : '아직 백업이 없어요 (앱을 켜고 20초 뒤 처음 만들어져요)';
+  return `<p class="meta2">${esc(last)}</p>${b.last.error ? `<p class="meta2 warn">${esc(b.last.error)}</p>` : ''}
+    <div class="bkdir" title="${esc(b.dir)}">${I('fold')}<span>${esc(b.dir)}</span></div>
+    <div class="brow"><button class="btn" id="bknow">${I('arc')}지금 백업</button><button class="btn" id="bkopen">${I('fold')}폴더 열기</button><button class="btn" id="bkdir">위치 변경</button>${b.custom ? '<button class="btn" id="bkreset">기본 위치로</button>' : ''}</div>
+    ${b.list.length ? `<div class="bklist">${b.list.map(x => `<div class="bkr"><span class="d">${esc(when(x.at))}</span><span class="c">메모 ${x.count}개 · ${fmtSize(x.size)}</span><button class="btn sm" data-bk="${esc(x.file)}">복원</button></div>`).join('')}</div>` : ''}
+    <p class="meta2 small">앱을 켠 20초 뒤, 3시간마다, 앱을 끌 때 저장해요(바뀐 내용이 있을 때만). 최근 3개와 하루 1개씩 14일치를 보관해요.</p>`;
+}
 function renderSettings() {
   const u = S.upd, ready = u.state === 'ready', [ut, us] = updText(u), busy = u.state === 'checking' || u.state === 'downloading';
   const email = S.user ? S.user.email : '';
@@ -278,6 +317,7 @@ function renderSettings() {
       <p class="meta2">메모 ${S.notesCount || 0}개 · ${S.status === 'synced' ? (S.pending ? '저장 중' : '클라우드 저장됨') : '오프라인'}</p>
       <div class="brow"><button class="btn" id="exp">${I('cp')}JSON 복사</button><button class="btn" id="impb">${I('up')}JSON 가져오기</button></div>
     </section>
+    <section class="card2 bk"><h2>자동 백업</h2>${bkHtml()}</section>
     <section class="card2"><h2>계정</h2>
       <div class="acct"><span class="av">${esc((email[0] || '?').toUpperCase())}</span><b style="font-weight:500">${esc(email)}</b></div>
       <button class="btn" id="out">${I('out')}로그아웃</button>
@@ -293,6 +333,16 @@ $('#main').addEventListener('click', e => {
   if (t.closest('#exp')) return exportJson();
   if (t.closest('#impb')) return $('#imp').click();
   if (t.closest('#out')) { openSettings(false); memo.logout(); }
+  if (t.closest('#bknow')) return memo.backupNow().then(r => { S.bk = r.info; toast(r.ok ? '백업을 만들었습니다' : '백업할 메모가 없거나 저장하지 못했습니다'); renderSoon(); });
+  if (t.closest('#bkopen')) return memo.backupOpen();
+  if (t.closest('#bkdir')) return memo.backupChoose().then(i => { S.bk = i; renderSoon(); });
+  if (t.closest('#bkreset')) return memo.backupChoose(true).then(i => { S.bk = i; renderSoon(); });
+  const rb = t.closest('[data-bk]');
+  if (rb) memo.backupRestore(rb.dataset.bk).then(r => {
+    if (!r || r.cancel) return;
+    if (r.error) return toast('복원하지 못했습니다: ' + r.error);
+    S.bk = r.info; toast(`메모 ${r.count}개를 복원했습니다`); renderSoon();
+  });
 });
 memo.onOpenSettings && memo.onOpenSettings(() => openSettings(true));
 }

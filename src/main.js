@@ -1,8 +1,9 @@
 // SID 메모 - 메인 프로세스: 트레이, 메모별 창(스티커), 관리 창, 단축키, 자동 실행
-const { app, BaseWindow, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell } = require('electron');
+const { app, BaseWindow, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./store');
+const Backup = require('./backup');
 const { norm, uid } = require('./shared/model');
 const { autoUpdater } = require('electron-updater');
 
@@ -16,7 +17,7 @@ app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess
 
 const R = f => path.join(__dirname, 'renderer', f);
 const ICON = path.join(__dirname, 'assets', 'icon.png');
-let store, manager = null, tray = null, quitting = false;
+let store, backup, manager = null, tray = null, quitting = false;
 const stickies = new Map();          // noteId -> BrowserWindow
 const closingByApp = new Set();
 let settingsFile, settings = { onTop: false };
@@ -303,6 +304,31 @@ function setupIpc() {
   ipcMain.handle('metrics', () => memUsage());
   ipcMain.handle('installUpdate', () => installUpdate());
   ipcMain.handle('checkUpdate', () => checkUpdate(true));
+  // 자동 백업
+  const bkInfo = () => ({ ...backup.info(), custom: !!settings.backupDir });
+  ipcMain.handle('backupInfo', () => bkInfo());
+  ipcMain.handle('backupNow', () => { const r = backup.run(true); return { ok: !!r, info: bkInfo() }; });
+  ipcMain.handle('backupOpen', () => { const d = backup.cur(); try { fs.mkdirSync(d, { recursive: true }); } catch {} return shell.openPath(d); });
+  ipcMain.handle('backupChoose', async (_e, reset) => {
+    if (reset) settings.backupDir = '';
+    else {
+      const r = await dialog.showOpenDialog(manager && !manager.isDestroyed() ? manager : undefined, { title: '백업을 저장할 폴더', properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return bkInfo();
+      settings.backupDir = r.filePaths[0];
+    }
+    saveSettings(); backup.run(true); return bkInfo();
+  });
+  ipcMain.handle('backupRestore', async (_e, file) => {
+    let b; try { b = backup.read(file); } catch (e) { return { error: e.message }; }
+    const when = b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : file;
+    const r = await dialog.showMessageBox(manager && !manager.isDestroyed() ? manager : undefined, {
+      type: 'question', buttons: ['복원', '취소'], defaultId: 1, cancelId: 1, title: 'SID 메모',
+      message: `${when} 백업에서 메모 ${b.notes.length}개를 복원할까요?`,
+      detail: '백업에 있는 메모는 그 시점의 내용으로 되돌아가요. 백업에 없는 메모는 그대로 두고, 지금 상태는 먼저 자동으로 백업해 둬요.'
+    });
+    if (r.response !== 0) return { cancel: true };
+    try { return { ok: true, count: backup.restore(file, norm), info: bkInfo() }; } catch (e) { return { error: e.message }; }
+  });
 }
 
 // ---------- 시작 ----------
@@ -312,6 +338,9 @@ app.whenReady().then(() => {
   loadSettings();
   store = new Store(app.getPath('userData'));
   store.on('change', broadcast);
+  backup = new Backup(store, { dir: () => settings.backupDir || path.join(app.getPath('userData'), 'backups'), base: () => path.join(app.getPath('userData'), 'backups'), meta: { get: () => settings.backup, set: v => { settings.backup = v; saveSettings(); } } });
+  setTimeout(() => backup.run(), 20000);                    // 시작 20초 뒤(동기화 끝난 뒤), 이후 3시간마다. 바뀐 게 없으면 건너뜀
+  setInterval(() => backup.run(), 3 * 3600 * 1000);
   setupIpc();
   if (!process.argv.includes('--hidden')) createManager();
   tray = new Tray(trayImage(false)); trayDot = false; tray.setToolTip('SID 메모');
@@ -325,6 +354,6 @@ app.whenReady().then(() => {
   else setTimeout(() => { if (!store.user) showManager(); }, 3000); // 로그인이 풀렸으면 관리 창을 띄움
   broadcast();
 });
-app.on('before-quit', () => { quitting = true; if (store) { store.saveNow(); store.flush(); } });
+app.on('before-quit', () => { quitting = true; if (store) { store.saveNow(); try { backup && backup.run(); } catch {} store.flush(); } });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { /* 트레이에 남아 있음 */ });

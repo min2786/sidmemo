@@ -18,5 +18,10 @@ contextBridge.exposeInMainWorld('memo', {
   installUpdate: () => inv('installUpdate'),
   metrics: () => inv('metrics'),
   checkUpdate: () => inv('checkUpdate'),
+  backupInfo: () => inv('backupInfo'),
+  backupNow: () => inv('backupNow'),
+  backupOpen: () => inv('backupOpen'),
+  backupChoose: reset => inv('backupChoose', !!reset),
+  backupRestore: file => inv('backupRestore', file),
   onOpenSettings: cb => ipcRenderer.on('openSettings', () => cb())
 });

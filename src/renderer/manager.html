@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SID 메모</title>
 <link rel="stylesheet" href="fonts.css">
@@ -29,6 +29,8 @@
 <div class="pop" id="pop"></div>
 <div class="toast" id="toast"><span id="tmsg"></span><button id="tund">실행 취소</button></div>
 <input type="file" id="imp" accept=".json,application/json" hidden>
+<input type="file" id="imgin" accept="image/*" multiple hidden>
+<div class="lbx" id="lbx"><img alt="이미지 크게 보기"></div>
 <div class="login" id="login">
   <form class="box" id="lf">
     <img src="sid-logo.png" alt="SID" style="height:40px;margin-bottom:18px">

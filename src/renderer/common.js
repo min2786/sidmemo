@@ -14,13 +14,14 @@ const P = {
   cp: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', mon: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', top: '<path d="M5 4h14M12 20V9M7 13l5-5 5 5"/>'
+  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', top: '<path d="M5 4h14M12 20V9M7 13l5-5 5 5"/>',
+  img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/>'
 };
 const I = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = t => new Date(t).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const { COLORS, uid, norm, isEmpty, toggleKind, TEXT_COLORS, FS_DEFAULT, FS_MIN, FS_MAX, textStyle } = window.Model;
+const { COLORS, uid, norm, isEmpty, toggleKind, TEXT_COLORS, FS_DEFAULT, FS_MIN, FS_MAX, textStyle, MAX_IMG, IMG_SRC_MAX } = window.Model;
 /* 글자 크기·색 조절 (data-fs="-1|1|0", data-tc="#rrggbb|") */
 function fontCtl(n, base) {
   const fs = n.fontSize || base;
@@ -67,3 +68,49 @@ function bindItems(container, getNote, changed, redraw) {
   });
 }
 function focusItem(root, id) { const el = id && root.querySelector(`.it[data-i="${CSS.escape(id)}"] input[type=text]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+
+/* ---------- 이미지 첨부 (붙여넣기·끌어놓기·파일 선택) ---------- */
+// 올릴 때 긴 변 1280px 이하 WebP로 줄여서 한 장을 약 200KB 안쪽으로 맞춤 (동기화·메모리 절약)
+async function packImage(file) {
+  const bmp = await createImageBitmap(file);
+  try {
+    let s = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    for (let k = 0; k < 6; k++, s *= 0.8) {
+      const w = Math.max(1, Math.round(bmp.width * s)), h = Math.max(1, Math.round(bmp.height * s));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      const src = c.toDataURL('image/webp', 0.8);
+      if (src.length <= IMG_SRC_MAX * 0.75) return { id: uid().replace(/[^\w-]/g, ''), src, w, h };
+    }
+  } finally { bmp.close(); }
+  return null;
+}
+// 글자가 함께 복사된 경우(엑셀 등)는 글자 붙여넣기를 우선하고, 이미지만 있을 때만 이미지로 받음
+function clipImages(e) {
+  const cd = e.clipboardData; if (!cd || cd.getData('text/plain')) return [];
+  return [...cd.items].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
+}
+const dropImages = e => [...((e.dataTransfer && e.dataTransfer.files) || [])].filter(f => f.type.startsWith('image/'));
+// 줄인 뒤에 '지금' 메모 객체에 붙임(그 사이 메모가 새 상태로 바뀌어도 안전). 결과: 추가·건너뜀 개수
+async function attachImages(getNote, files) {
+  const first = getNote(); if (!first) return { added: 0, skipped: files.length };
+  const room = Math.max(0, MAX_IMG - first.images.length), packed = [];
+  for (const f of files.slice(0, room)) { try { const p = await packImage(f); if (p) packed.push(p); } catch {} }
+  const n = getNote(); if (!n) return { added: 0, skipped: files.length };
+  const add = packed.slice(0, Math.max(0, MAX_IMG - n.images.length));
+  n.images.push(...add);
+  return { added: add.length, skipped: files.length - add.length };
+}
+// 이미지 주소는 한 번만 만들어 재사용(긴 data 주소를 화면 그릴 때마다 다시 만들지 않음)
+const _blobs = new Map();
+function imgUrl(i) {
+  const k = i.id + ':' + i.src.length; let u = _blobs.get(k); if (u) return u;
+  const b = atob(i.src.slice(i.src.indexOf(',') + 1)), a = new Uint8Array(b.length);
+  for (let x = 0; x < b.length; x++) a[x] = b.charCodeAt(x);
+  u = URL.createObjectURL(new Blob([a], { type: i.src.slice(5, i.src.indexOf(';')) })); _blobs.set(k, u); return u;
+}
+const imgsHtml = n => n.images.map(i => `<figure class="im" data-im="${esc(i.id)}"><img src="${imgUrl(i)}" alt="첨부 이미지" draggable="false"><button class="imx" data-imx title="이미지 삭제" aria-label="이미지 삭제">${I('x')}</button></figure>`).join('');
+const attachMsg = r => (r.added ? `이미지 ${r.added}장을 붙였습니다` : '') + (r.skipped ? `${r.added ? ' · ' : ''}${r.skipped}장은 붙이지 못했어요 (메모당 최대 ${MAX_IMG}장)` : '');
+// 파일을 창에 놓았을 때 창이 그 파일로 바뀌지 않게
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());

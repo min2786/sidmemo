@@ -186,7 +186,9 @@ class Store extends EventEmitter {
       if (id && !this.dirty.has(id)) { this.notes.delete(id); this.save(); this.emit('change'); }
       return;
     }
-    const n = norm({ ...(p.new && p.new.data), id: p.new && p.new.id });
+    const d = p.new && p.new.data;
+    if (!d || typeof d !== 'object') { clearTimeout(this.pullT); this.pullT = setTimeout(() => this.pull(), 1000); return; } // 큰 메모는 알림에 내용이 빠질 수 있어 통째로 다시 받음
+    const n = norm({ ...d, id: p.new.id });
     if (!n || this.dirty.has(n.id) || this.deleted.has(n.id)) return;
     const l = this.notes.get(n.id);
     if (!l || n.updatedAt >= l.updatedAt) { this.notes.set(n.id, n); this.save(); this.emit('change'); }
