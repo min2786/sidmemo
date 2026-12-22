@@ -8,7 +8,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: |
+      - shell: bash {0}
+        run: |
           try() {
             name=$1; shift
             npx electron-builder --mac dir --publish never -c.directories.output=out/$name "$@" > build-$name.log 2>&1 || { echo "::error::$name 빌드 실패"; tail -20 build-$name.log; return; }
