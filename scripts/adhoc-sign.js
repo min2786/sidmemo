@@ -2,7 +2,7 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 exports.default = async ctx => {
-  if (ctx.electronPlatformName !== 'darwin' || ctx.appOutDir.endsWith('-temp')) return; // 합치기 전 중간 결과는 건너뜀
+  if (ctx.electronPlatformName !== 'darwin' || process.platform !== 'darwin' || ctx.appOutDir.endsWith('-temp')) return; // 합치기 전 중간 결과는 건너뜀
   const app = path.join(ctx.appOutDir, `${ctx.packager.appInfo.productFilename}.app`);
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
 };

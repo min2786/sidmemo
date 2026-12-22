@@ -1,0 +1,24 @@
+name: 맥 진단 (임시)
+on: { push: { branches: [diag] } }
+jobs:
+  diag:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: |
+          try() {
+            name=$1; shift
+            npx electron-builder --mac dir --publish never -c.directories.output=out/$name "$@" > build-$name.log 2>&1 || { echo "::error::$name 빌드 실패"; tail -20 build-$name.log; return; }
+            APP=$(ls -d out/$name/mac*/*.app | grep -v temp | head -1)
+            EXE="$APP/Contents/MacOS/$(ls "$APP/Contents/MacOS" | head -1)"
+            ELECTRON_ENABLE_LOGGING=1 "$EXE" > run-$name.log 2>&1 & PID=$!
+            sleep 20
+            if kill -0 $PID 2>/dev/null; then echo "::notice::$name 실행 유지"; kill $PID
+            else wait $PID; echo "::error::$name 종료코드=$? $(head -c 700 run-$name.log | tr '\n' ' ')"; cat run-$name.log; fi
+          }
+          try A-현재설정 --universal
+          try B-한칩 --x64
+          try C-영문이름 --universal -c.productName=SIDMemo
