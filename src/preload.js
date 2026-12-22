@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const inv = (c, ...a) => ipcRenderer.invoke(c, ...a);
 contextBridge.exposeInMainWorld('memo', {
+  platform: process.platform,
   state: () => inv('state'),
   onState: cb => ipcRenderer.on('state', (_e, s) => cb(s)),
   upsert: n => inv('upsert', n),

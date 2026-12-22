@@ -9,7 +9,14 @@ const touch = n => { n.updatedAt = Date.now(); };
 let rq = 0; // 상태가 연달아 와도 한 프레임에 한 번만 그림
 const renderSoon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); };
 function apply(s) {
-  S.notes = s.notes.filter(n => !n.draft).map(n => (S.ed && S.ed.id === n.id ? S.ed : n));
+  // 편집 중인 메모는 화면 것을 유지. 단 다른 PC에서 바뀌었고 저장 대기 중인 입력이 없으면 새 내용으로 바꿈
+  let redraw = false;
+  S.notes = s.notes.filter(n => !n.draft).map(n => {
+    if (!S.ed || S.ed.id !== n.id) return n;
+    if (n.rev !== S.ed.rev && !edT) { S.ed = n; redraw = true; }
+    return S.ed;
+  });
+  if (redraw) drawEd();
   Object.assign(S, { labels: s.labels, projects: s.projects, user: s.user, onTop: s.onTop, autoStart: s.autoStart, status: s.status, pending: s.pending, authReady: s.authReady, upd: s.upd || {}, version: s.version, notesCount: s.notes.filter(n => !n.draft && !n.trashed).length });
   $('#login').classList.toggle('on', S.authReady && !S.user);
   const st = $('#st'), off = S.status !== 'synced';
@@ -69,7 +76,7 @@ function render() {
   let h = `<div class="top"><h1>${esc(title)}</h1><span class="sp"></span>${v === 'trash' && ns.length ? `<span class="pill">7일이 지난 메모는 자동 삭제</span><button class="btn" id="empty">휴지통 비우기</button>` : ''}${canNew ? `<button class="btn" id="newd">${I('mon')}바탕화면 메모</button><button class="btn pri" id="new2"><span class="plus">+</span>새 메모</button>` : ''}</div>`;
   if (canNew) h += `<div class="composer"><button class="go" id="new">메모 작성…</button><button class="ib" id="newl" title="새 체크리스트">${I('lst')}</button></div>`;
   const pin = ns.filter(n => n.pinned && !n.trashed), rest = ns.filter(n => !(n.pinned && !n.trashed));
-  if (!ns.length) h += `<div class="empty"><div class="stk c-yellow"><i class="c-pink"></i><i class="c-blue"></i><i></i></div>${S.q ? '검색 결과가 없습니다.' : v === 'trash' ? '휴지통이 비어 있습니다.' : v === 'archive' ? '보관한 메모가 없습니다.' : v === 'desk' ? '카드의 모니터 아이콘을 누르면 메모가 바탕화면에 창으로 뜹니다.' : '첫 메모를 붙여 보세요. Ctrl+Shift+N 으로 어디서든 바탕화면 메모를 만들 수 있어요.'}</div>`;
+  if (!ns.length) h += `<div class="empty"><div class="stk c-yellow"><i class="c-pink"></i><i class="c-blue"></i><i></i></div>${S.q ? '검색 결과가 없습니다.' : v === 'trash' ? '휴지통이 비어 있습니다.' : v === 'archive' ? '보관한 메모가 없습니다.' : v === 'desk' ? '카드의 모니터 아이콘을 누르면 메모가 바탕화면에 창으로 뜹니다.' : `첫 메모를 붙여 보세요. ${MAC ? '⌃⇧N' : 'Ctrl+Shift+N'} 으로 어디서든 바탕화면 메모를 만들 수 있어요.`}</div>`;
   else { if (pin.length) h += `<div class="sec">고정됨</div><div class="grid">${pin.map(card).join('')}</div>${rest.length ? '<div class="sec">기타</div>' : ''}`; h += `<div class="grid">${rest.map(card).join('')}</div>`; }
   $('#main').innerHTML = h;
 }
@@ -153,7 +160,7 @@ function drawEd() {
   const labs = [...new Set([...allLabels(), ...n.labels])], on = n.desk && n.desk.on;
   const prjOpts = S.projects.map(p => `<option value="${esc(p.id)}"${n.projectId === p.id ? ' selected' : ''}>${esc(p.name)}${p.state ? ' · ' + esc(p.state) : ''}</option>`).join('');
   const orphan = n.projectId && !S.projects.some(p => p.id === n.projectId) ? `<option value="${esc(n.projectId)}" selected>${esc(n.projectId)}</option>` : '';
-  w.innerHTML = `<div class="bar"><button class="ib${n.pinned ? ' on' : ''}" data-e="pin" title="고정">${I('pin')}</button><button class="ib" data-e="kind" title="${n.kind === 'list' ? '일반 메모로' : '체크리스트로'}">${I(n.kind === 'list' ? 'txt' : 'lst')}</button><button class="ib" data-e="img" title="이미지 붙이기 (Ctrl+V)">${I('img')}</button><button class="ib" data-e="color" data-act="color" title="색상">${I('pal')}</button><button class="ib${on ? ' on' : ''}" data-e="desk" title="바탕화면에 띄우기">${I('mon')}</button><button class="ib${n.archived ? ' on' : ''}" data-e="archive" title="보관">${I('arc')}</button><button class="ib" data-e="trash" title="삭제">${I('del')}</button><span class="sp"></span><button class="ib" data-e="close" title="닫기 (Esc)">${I('x')}</button></div>
+  w.innerHTML = `<div class="bar"><button class="ib${n.pinned ? ' on' : ''}" data-e="pin" title="고정">${I('pin')}</button><button class="ib" data-e="kind" title="${n.kind === 'list' ? '일반 메모로' : '체크리스트로'}">${I(n.kind === 'list' ? 'txt' : 'lst')}</button><button class="ib" data-e="img" title="이미지 붙이기 (${KB('V')})">${I('img')}</button><button class="ib" data-e="color" data-act="color" title="색상">${I('pal')}</button><button class="ib${on ? ' on' : ''}" data-e="desk" title="바탕화면에 띄우기">${I('mon')}</button><button class="ib${n.archived ? ' on' : ''}" data-e="archive" title="보관">${I('arc')}</button><button class="ib" data-e="trash" title="삭제">${I('del')}</button><span class="sp"></span><button class="ib" data-e="close" title="닫기 (Esc)">${I('x')}</button></div>
 <div class="sc"><input class="ttl" placeholder="제목" value="${esc(n.title)}">${n.kind === 'list' ? `<div class="items">${itemsHtml(n)}</div>` : `<textarea placeholder="메모 작성…">${esc(n.body)}</textarea>`}<div class="imgs" id="imgs">${imgsHtml(n)}</div></div>
 <div class="meta"><div class="row"><span class="k">라벨</span>${labs.map(l => `<button class="tg${n.labels.includes(l) ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}<input id="nl" placeholder="+ 새 라벨" maxlength="40"></div>
 <div class="row"><span class="k">글자</span>${fontCtl(n, 16)}</div>
@@ -221,11 +228,12 @@ function closeEd(discard) {
   }
   S.ed = null; S.edNew = false; render();
 }
+if (MAC) $('#q').placeholder = '메모 검색 (⌘F)';
 $('#ov').addEventListener('pointerdown', e => { if (e.target.id === 'ov') closeEd(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if ($('#lbx').classList.contains('on')) return $('#lbx').classList.remove('on'); if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on'); if (S.ed) return closeEd(); if (S.view === 'settings') return openSettings(false); return; }
-  if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
-  if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N') && !S.ed) { e.preventDefault(); newNote('text'); }
+  if (MOD(e) && !e.shiftKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  if (MOD(e) && !e.shiftKey && (e.key === 'n' || e.key === 'N') && !S.ed) { e.preventDefault(); newNote('text'); }
 });
 
 /* ---------- 내보내기 / 가져오기 ---------- */
@@ -306,11 +314,11 @@ function renderSettings() {
       <div class="ico"><svg class="i${busy ? ' spin' : ''}" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>${ready ? '<span class="reddot"></span>' : ''}</div>
       <div class="t"><b>${esc(ut)}</b><span>${esc(us)}</span></div>
       <button class="btn" id="chk"${busy ? ' disabled' : ''}>업데이트 확인</button>
-      ${ready ? '<button class="btn pri" id="apply">적용하고 다시 시작</button>' : ''}
+      ${ready ? `<button class="btn pri" id="apply">${MAC ? '다운로드 페이지 열기' : '적용하고 다시 시작'}</button>` : ''}
     </section>
     <section class="card2">
-      <div class="row2"><div class="t"><b>윈도우 시작 시 실행</b></div><button class="swi" role="switch" id="auto" aria-checked="${S.autoStart}" aria-label="윈도우 시작 시 실행"></button></div>
-      <div class="row2"><div class="t"><b>단축키</b></div><span>새 메모 <kbd>Ctrl+Shift+N</kbd></span><span>목록 <kbd>Ctrl+Shift+M</kbd></span></div>
+      <div class="row2"><div class="t"><b>${MAC ? '로그인 시 실행' : '윈도우 시작 시 실행'}</b></div><button class="swi" role="switch" id="auto" aria-checked="${S.autoStart}" aria-label="${MAC ? '로그인 시 실행' : '윈도우 시작 시 실행'}"></button></div>
+      <div class="row2"><div class="t"><b>단축키</b></div><span>새 메모 <kbd>${MAC ? '⌃⇧N' : 'Ctrl+Shift+N'}</kbd></span><span>목록 <kbd>${MAC ? '⌃⇧M' : 'Ctrl+Shift+M'}</kbd></span></div>
     </section>
     <section class="card2 mem"><h2>메모리 사용</h2><div id="memcard">${memHtml()}</div></section>
     <section class="card2"><h2>데이터</h2>

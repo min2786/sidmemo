@@ -8,7 +8,7 @@ document.querySelector('[data-s=menu]').innerHTML = I('dots');
 document.querySelector('[data-s=hide]').innerHTML = I('x');
 
 let wt;
-function changed() { N.updatedAt = Date.now(); clearTimeout(wt); wt = setTimeout(() => memo.upsert(JSON.parse(JSON.stringify(N))), 250); built = sig(N); }
+function changed() { N.updatedAt = Date.now(); clearTimeout(wt); wt = setTimeout(() => { wt = null; memo.upsert(JSON.parse(JSON.stringify(N))); }, 250); built = sig(N); }
 const flush = () => { if (wt) { clearTimeout(wt); wt = null; memo.upsert(JSON.parse(JSON.stringify(N))); } };
 const sig = n => JSON.stringify([n.kind, n.title, n.body, n.items]);
 
@@ -25,13 +25,18 @@ function drawImgs() {
 function apply(s) {
   onTop = s.onTop;
   const n = s.notes.find(x => x.id === ID); if (!n) return;
-  const fresh = !N;
-  if (N && document.activeElement && document.activeElement !== B && wt) return; // 입력 중에는 덮어쓰지 않음
+  const fresh = !N, remote = !fresh && n.rev !== N.rev;  // 다른 PC에서 바뀜
+  if (wt) return; // 저장 대기 중인 입력이 있으면 덮어쓰지 않음 (겹친 수정은 저장할 때 걸러짐)
   N = n;
   root.className = 'st c-' + N.color; root.style.cssText = textStyle(N);
   document.title = N.title || N.body.split('\n')[0].slice(0, 40) || 'SID 메모';
   const focused = $('#body').contains(document.activeElement);
-  if (fresh || (sig(N) !== built && (!focused || $('#body').dataset.k !== N.kind))) { build(); $('#body').dataset.k = N.kind; }
+  if (fresh || (sig(N) !== built && (remote || !focused || $('#body').dataset.k !== N.kind))) {
+    const el = focused ? document.activeElement : null, cls = el && el.className, pos = el && el.selectionStart;
+    build(); $('#body').dataset.k = N.kind;
+    const next = cls && $('#body .' + cls.split(' ')[0]);    // 다시 그려도 입력 위치 유지
+    if (next && next.setSelectionRange) { next.focus(); next.setSelectionRange(pos, pos); }
+  }
   drawImgs();
   if (fresh && !N.title && isEmpty(N)) { const t = $('.stx'); t && t.focus(); }
   if ($('#menu').classList.contains('on')) drawMenu();
@@ -46,8 +51,9 @@ $('#body').addEventListener('input', e => {
 });
 bindItems($('#body'), () => N, () => changed(), f => { const box = $('.sitems'); if (!box) return; box.innerHTML = itemsHtml(N); focusItem(box, f); });
 window.addEventListener('blur', flush);
-window.addEventListener('wheel', e => { if (!e.ctrlKey || !N) return; e.preventDefault(); stepFont(N, e.deltaY < 0 ? 1 : -1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); }, { passive: false });
+window.addEventListener('wheel', e => { if (!MOD(e) || !N) return; e.preventDefault(); stepFont(N, e.deltaY < 0 ? 1 : -1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); }, { passive: false });
 window.addEventListener('beforeunload', flush);
+if (MAC) document.querySelector('[data-s=new]').title = '새 메모 (⌘N)';
 
 /* 메뉴 */
 function drawMenu() {
@@ -109,8 +115,8 @@ $('#imgin').onchange = e => { const f = [...e.target.files]; e.target.value = ''
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return toggleMenu(false);
-  if (e.ctrlKey && N && ['=', '+', '-', '0'].includes(e.key)) { e.preventDefault(); stepFont(N, e.key === '-' ? -1 : e.key === '0' ? 0 : 1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); if ($('#menu').classList.contains('on')) drawMenu(); return; }
-  if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); memo.newSticky(); }
-  if (e.ctrlKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); flush(); memo.hideSticky(ID); }
+  if (MOD(e) && N && ['=', '+', '-', '0'].includes(e.key)) { e.preventDefault(); stepFont(N, e.key === '-' ? -1 : e.key === '0' ? 0 : 1, FS_DEFAULT); root.style.cssText = textStyle(N); changed(); if ($('#menu').classList.contains('on')) drawMenu(); return; }
+  if (MOD(e) && !e.shiftKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); memo.newSticky(); }
+  if (MOD(e) && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); flush(); memo.hideSticky(ID); }
 });
 }

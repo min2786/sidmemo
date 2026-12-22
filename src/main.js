@@ -1,5 +1,5 @@
 // SID 메모 - 메인 프로세스: 트레이, 메모별 창(스티커), 관리 창, 단축키, 자동 실행
-const { app, BaseWindow, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, dialog } = require('electron');
+const { app, BaseWindow, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, nativeImage, shell, dialog, net, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./store');
@@ -15,6 +15,8 @@ app.commandLine.appendSwitch('process-per-site');        // 메모 창들이 화
 app.commandLine.appendSwitch('renderer-process-limit', '2');
 app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,MediaRouter,DialMediaRouteProvider,HardwareMediaKeyHandling');
 
+const MAC = process.platform === 'darwin';
+const RELEASES = 'https://github.com/min2786/sidmemo/releases/latest';
 const R = f => path.join(__dirname, 'renderer', f);
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 let store, backup, manager = null, tray = null, quitting = false;
@@ -24,8 +26,9 @@ let settingsFile, settings = { onTop: false };
 
 const loadSettings = () => { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} };
 const saveSettings = () => { try { fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch {} };
-// 윈도우 시작 프로그램: 등록과 확인에 같은 path/args를 넘겨야 상태를 제대로 읽음
-const LOGIN = { path: process.execPath, args: ['--hidden'] };
+// 시작 프로그램: 윈도우는 등록과 확인에 같은 path/args를 넘겨야 상태를 제대로 읽음 (맥은 옵션 없음)
+const LOGIN = MAC ? {} : { path: process.execPath, args: ['--hidden'] };
+const startHidden = () => process.argv.includes('--hidden') || (MAC && !!app.getLoginItemSettings().wasOpenedAtLogin);
 let autoStartVal = null; // 레지스트리 읽기는 시작할 때와 바꿀 때만
 const autoStart = () => { if (autoStartVal === null) { try { const r = app.getLoginItemSettings(LOGIN); autoStartVal = !!(r.openAtLogin || r.executableWillLaunchAtLogin); } catch { autoStartVal = !!settings.autoStart; } } return autoStartVal; };
 function setAutoStart(v) {
@@ -51,48 +54,73 @@ function broadcast() {
       const n = store.notes.get(id); if (!n) continue;
       if (w.__sent === n && w.__top === s.onTop) continue;
       w.__sent = n; w.__top = s.onTop;
-      w.webContents.send('state', { notes: [n], onTop: s.onTop });
+      w.webContents.send('state', { notes: [{ ...n, rev: store.rev[id] || 0 }], onTop: s.onTop });
     }
     buildTray();
   }, 30);
 }
 
 // ---------- 자동 업데이트 (GitHub Releases) ----------
+// 풍선 알림은 윈도우 전용이라 맥은 알림 센터를 씀
+function notify(title, content, iconType = 'info') {
+  if (!MAC) { if (tray) tray.displayBalloon({ title, content, iconType }); }
+  else if (Notification.isSupported()) new Notification({ title, body: content }).show();
+}
 // upd.state: idle | checking | downloading | ready | latest | error | dev
 let upd = { state: 'idle', version: null, checkedAt: 0 };
 let manualCheck = false;
 const setUpd = o => { upd = { ...upd, ...o }; broadcast(); setTrayIcon(); };
 function setupUpdater() {
   if (!app.isPackaged) { upd.state = 'dev'; return; }
+  if (MAC) { setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 3 * 3600 * 1000); return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true; // 받아 둔 업데이트는 앱을 끌 때 설치
   autoUpdater.on('checking-for-update', () => { if (upd.state !== 'ready') setUpd({ state: 'checking' }); });
   autoUpdater.on('update-available', i => setUpd({ state: 'downloading', version: i.version, checkedAt: Date.now() }));
   autoUpdater.on('update-not-available', () => {
     if (upd.state !== 'ready') setUpd({ state: 'latest', checkedAt: Date.now() });
-    if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: `최신 버전(${app.getVersion()})을 쓰고 있어요.`, iconType: 'info' });
+    if (manualCheck) notify('SID 메모', `최신 버전(${app.getVersion()})을 쓰고 있어요.`);
     manualCheck = false;
   });
   autoUpdater.on('update-downloaded', i => {
     setUpd({ state: 'ready', version: i.version, checkedAt: Date.now() }); manualCheck = false;
-    if (tray) tray.displayBalloon({ title: 'SID 메모 업데이트', content: `새 버전 ${i.version}이 준비됐어요. 트레이 메뉴나 설정에서 바로 적용할 수 있어요.`, iconType: 'info' });
+    notify('SID 메모 업데이트', `새 버전 ${i.version}이 준비됐어요. 트레이 메뉴나 설정에서 바로 적용할 수 있어요.`);
   });
   autoUpdater.on('error', e => {
     console.error('update', e && e.message);
     if (upd.state !== 'ready') setUpd({ state: 'error', checkedAt: Date.now() });
-    if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: '업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요.', iconType: 'warning' });
+    if (manualCheck) notify('SID 메모', '업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요.', 'warning');
     manualCheck = false;
   });
   setTimeout(checkUpdate, 8000);
   setInterval(checkUpdate, 3 * 3600 * 1000);
 }
+// 맥: 서명 없는 앱은 스스로 업데이트할 수 없어서, 새 버전이 있는지만 확인하고 다운로드 페이지를 열어 줌
+const newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+async function macCheck() {
+  setUpd({ state: 'checking' });
+  try {
+    const r = await net.fetch('https://api.github.com/repos/min2786/sidmemo/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(), v = String(j.tag_name || '').replace(/^v/, '');
+    const has = newer(v, app.getVersion()) && (j.assets || []).some(a => a.name.endsWith('.dmg'));
+    setUpd({ state: has ? 'ready' : 'latest', version: has ? v : upd.version, checkedAt: Date.now() });
+    if (has) notify('SID 메모 업데이트', `새 버전 ${v}이 나왔어요. 설정에서 내려받을 수 있어요.`);
+    else if (manualCheck) notify('SID 메모', `최신 버전(${app.getVersion()})을 쓰고 있어요.`);
+  } catch (e) {
+    console.error('update', e.message); setUpd({ state: 'error', checkedAt: Date.now() });
+    if (manualCheck) notify('SID 메모', '업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요.', 'warning');
+  }
+  manualCheck = false;
+}
 function checkUpdate(manual) {
   if (manual === true) manualCheck = true;
-  if (upd.state === 'dev') { if (manualCheck && tray) tray.displayBalloon({ title: 'SID 메모', content: '개발 버전에서는 업데이트를 확인하지 않아요.' }); manualCheck = false; return; }
+  if (upd.state === 'dev') { if (manualCheck) notify('SID 메모', '개발 버전에서는 업데이트를 확인하지 않아요.'); manualCheck = false; return; }
   if (upd.state === 'ready' || upd.state === 'checking' || upd.state === 'downloading') { if (manualCheck && upd.state === 'ready') showSettings(); manualCheck = false; return; }
+  if (MAC) return void macCheck();
   autoUpdater.checkForUpdates().catch(() => {});
 }
-function installUpdate() { if (upd.state !== 'ready') return; quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
+function installUpdate() { if (upd.state !== 'ready') return; if (MAC) return void shell.openExternal(RELEASES); quitting = true; store.flush().finally(() => autoUpdater.quitAndInstall(true, true)); }
 
 // 보이지 않는 '주인 창': 윈도우는 주인 창이 있는(owned) 창을 작업표시줄에 올리지 않음. 화면 내용이 없어 프로세스를 만들지 않음
 let owner = null;
@@ -156,10 +184,10 @@ function openSticky(id, focus) {
   w = new BrowserWindow({
     ...b, minWidth: 200, minHeight: 140, frame: false, resizable: true, skipTaskbar: true, show: false,
     alwaysOnTop: !!settings.onTop, title: n.title || 'SID 메모', icon: ICON, backgroundColor: '#fff7d1',
-    maximizable: false, fullscreenable: false, parent: getOwner(), webPreferences: webPrefs
+    maximizable: false, fullscreenable: false, acceptFirstMouse: true, ...(MAC ? {} : { parent: getOwner() }), webPreferences: webPrefs
   });
   w.__memo = true; w.__id = id;
-  noTaskbar(w);
+  if (!MAC) noTaskbar(w);
   stickies.set(id, w);
   w.loadFile(R('sticky.html'), { query: { id } });
   w.once('ready-to-show', () => { focus ? (w.show(), w.focus()) : w.showInactive(); });
@@ -234,9 +262,9 @@ function buildTray() {
     { label: '모든 메모 앞으로', click: showAllStickies },
     { type: 'separator' },
     { label: '항상 위', type: 'checkbox', checked: !!settings.onTop, click: i => setOnTop(i.checked) },
-    { label: '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => setAutoStart(i.checked) },
+    { label: MAC ? '로그인 시 실행' : '윈도우 시작 시 실행', type: 'checkbox', checked: autoStart(), click: i => setAutoStart(i.checked) },
     { type: 'separator' },
-    upd.state === 'ready' ? { label: `● 업데이트 적용하고 다시 시작 (v${upd.version})`, click: installUpdate }
+    upd.state === 'ready' ? { label: MAC ? `● 새 버전 내려받기 (v${upd.version})` : `● 업데이트 적용하고 다시 시작 (v${upd.version})`, click: installUpdate }
       : { label: upd.state === 'checking' ? '업데이트 확인 중…' : upd.state === 'downloading' ? `새 버전 받는 중… (v${upd.version || ''})` : '업데이트 확인', enabled: !['checking', 'downloading'].includes(upd.state), click: () => checkUpdate(true) },
     { label: '설정', click: showSettings },
     { type: 'separator' },
@@ -266,6 +294,28 @@ function googleLogin() {
     win.on('closed', () => { if (!done) resolve({ error: '로그인 창을 닫았습니다' }); });
     win.loadURL(store.googleUrl());
   });
+}
+
+// ---------- 다른 PC와 겹쳐 고친 메모 ----------
+const asking = [];
+async function askConflict(id) {
+  if (asking.includes(id)) return;
+  asking.push(id); if (asking.length > 1) return;          // 창은 하나씩
+  while (asking.length) {
+    const cid = asking[0], c = store.conflicts[cid], mine = store.notes.get(cid);
+    if (c && mine) {
+      const view = n => `${new Date(n.updatedAt).toLocaleString('ko-KR')}\n${[n.title, n.body || n.items.map(i => '· ' + i.t).join('\n'), n.images.length ? `(이미지 ${n.images.length}장)` : ''].filter(Boolean).join('\n').slice(0, 300) || '(빈 메모)'}`;
+      const t = c.theirs;
+      const buttons = t ? ['둘 다 남기기', '이 PC 내용 사용', '다른 PC 내용 사용'] : ['이 PC 내용 살리기', '삭제 따르기'];
+      const { response } = await dialog.showMessageBox({
+        type: 'warning', title: 'SID 메모', noLink: true, buttons, defaultId: 0, cancelId: 0,
+        message: t ? '다른 PC에서도 이 메모를 수정했어요' : '다른 PC에서 이 메모를 삭제했어요',
+        detail: t ? `[이 PC]  ${view(mine)}\n\n[다른 PC]  ${view(t)}` : `[이 PC]  ${view(mine)}`
+      });
+      store.resolve(cid, t ? ['both', 'mine', 'theirs'][response] : ['mine', 'theirs'][response]);
+    }
+    asking.shift();
+  }
 }
 
 // ---------- IPC ----------
@@ -338,18 +388,22 @@ app.whenReady().then(() => {
   loadSettings();
   store = new Store(app.getPath('userData'));
   store.on('change', broadcast);
+  store.on('conflict', id => setTimeout(() => askConflict(id), 100));
   backup = new Backup(store, { dir: () => settings.backupDir || path.join(app.getPath('userData'), 'backups'), base: () => path.join(app.getPath('userData'), 'backups'), meta: { get: () => settings.backup, set: v => { settings.backup = v; saveSettings(); } } });
   setTimeout(() => backup.run(), 20000);                    // 시작 20초 뒤(동기화 끝난 뒤), 이후 3시간마다. 바뀐 게 없으면 건너뜀
   setInterval(() => backup.run(), 3 * 3600 * 1000);
   setupIpc();
-  if (!process.argv.includes('--hidden')) createManager();
+  // 맥은 앱 메뉴의 '편집' 항목이 있어야 ⌘C·⌘V(이미지 붙여넣기 포함)가 동작함
+  if (MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  const hidden = startHidden();
+  if (!hidden) createManager();
   tray = new Tray(trayImage(false)); trayDot = false; tray.setToolTip('SID 메모');
-  tray.on('click', () => { showAllStickies(); showManager(); });
+  if (!MAC) tray.on('click', () => { showAllStickies(); showManager(); }); // 맥 메뉴 막대는 누르면 메뉴가 열림
+  app.on('activate', () => showManager()); // 맥: 독 아이콘을 누르면 관리 창
   buildTray();
   setupUpdater();
   try { globalShortcut.register('Control+Shift+N', newSticky); } catch {}
   try { globalShortcut.register('Control+Shift+M', showManager); } catch {}
-  const hidden = process.argv.includes('--hidden');
   if (manager) manager.once('ready-to-show', () => showManager());
   else setTimeout(() => { if (!store.user) showManager(); }, 3000); // 로그인이 풀렸으면 관리 창을 띄움
   broadcast();

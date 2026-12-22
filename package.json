@@ -1,8 +1,8 @@
 {
   "name": "sidmemo",
   "productName": "SID 메모",
-  "version": "1.0.11",
-  "description": "SID 메모 - 윈도우 스티커 메모 스타일 + 구글 Keep 기능, sidpms와 Supabase 연동",
+  "version": "1.1.0",
+  "description": "SID 메모 - 스티커 메모 + 구글 Keep 기능, 윈도우·맥, Supabase 연동",
   "main": "src/main.js",
   "author": "SID",
   "license": "UNLICENSED",
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis",
-    "pack": "electron-builder --win dir"
+    "pack": "electron-builder --win dir",
+    "dist:mac": "electron-builder --mac dmg --universal"
   },
   "build": {
     "appId": "com.sid.memo",
@@ -56,7 +57,27 @@
       "en-US"
     ],
     "compression": "maximum",
-    "asar": true
+    "asar": true,
+    "afterPack": "scripts/adhoc-sign.js",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "identity": null,
+      "category": "public.app-category.productivity",
+      "electronLanguages": [
+        "ko",
+        "en",
+        "en-US"
+      ],
+      "artifactName": "SIDMemo-${version}-mac.${ext}"
+    }
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

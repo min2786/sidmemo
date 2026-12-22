@@ -5,7 +5,11 @@ const { EventEmitter } = require('events');
 const WebSocket = require('ws');
 const { createClient } = require('@supabase/supabase-js');
 const CFG = require('./config');
-const { norm } = require('./shared/model');
+const crypto = require('crypto');
+const { norm, uid } = require('./shared/model');
+
+// 메모 내용 비교용 지문 (수정 시각·바탕화면 배치는 제외)
+const sig = n => crypto.createHash('sha1').update(JSON.stringify([n.kind, n.title, n.body, n.items, n.color, n.pinned, n.archived, n.trashed, n.labels, n.projectId, n.taskId, n.fontSize, n.textColor, (n.images || []).map(i => i.id)])).digest('base64');
 
 function readJson(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } }
 function writeJson(f, v) { try { const t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(v)); fs.renameSync(t, f); } catch (e) { console.error('write', f, e.message); } }
@@ -21,6 +25,11 @@ class Store extends EventEmitter {
     this.dirty = new Set();      // 서버에 아직 안 올라간 메모
     this.deleted = new Set();    // 서버에서 지워야 할 메모
     this.ver = {};
+    this.base = {};              // 마지막으로 확인한 서버 내용의 지문
+    this.desk = {};              // 이 PC의 바탕화면 배치
+    this.conflicts = {};         // 고르기를 기다리는 충돌
+    this.rev = {};               // 다른 PC 수정을 받은 횟수
+    this.sent = {};              // 최근에 올린 내용 지문(되돌아온 알림 구분)
     this.user = null;
     this.status = 'offline';
     this.channel = null;
@@ -60,37 +69,105 @@ class Store extends EventEmitter {
     this.projects = Array.isArray(c.projects) ? c.projects : [];
     (c.dirty || []).forEach(id => this.dirty.add(id));
     (c.deleted || []).forEach(id => this.deleted.add(id));
+    this.base = c.base || {};
+    this.conflicts = c.conflicts || {};
+    this.desk = c.desk || Object.fromEntries([...this.notes.values()].filter(n => n.desk).map(n => [n.id, n.desk]));  // 예전 캐시에서 옮겨옴
+    for (const [id, n] of this.notes) this.notes.set(id, this.withDesk(n));
   }
   save() { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.saveNow(), 1500); }
   saveNow() {
     clearTimeout(this.saveTimer);
     writeJson(this.file, {
       uid: this.cacheUid, notes: [...this.notes.values()].filter(n => !n.draft), labels: this.labels, projects: this.projects,
-      dirty: [...this.dirty], deleted: [...this.deleted]
+      dirty: [...this.dirty], deleted: [...this.deleted], base: this.base, conflicts: this.conflicts, desk: this.desk
     });
   }
   setStatus(s) { if (this.status !== s) { this.status = s; this.emit('change'); } }
 
   snapshot() {
     return {
-      notes: [...this.notes.values()], labels: this.labels, projects: this.projects,
+      notes: [...this.notes.values()].map(n => ({ ...n, rev: this.rev[n.id] || 0 })), labels: this.labels, projects: this.projects,
       user: this.user ? { id: this.user.id, email: this.user.email } : null,
       status: this.status, pending: this.dirty.size + this.deleted.size, authReady: !!this.authReady
     };
   }
 
   // ----- 화면에서 오는 변경 -----
+  // 바탕화면 배치(desk)는 이 PC에만 저장. 서버에는 올리지 않음
+  keepDesk(n) { if (n.desk) this.desk[n.id] = n.desk; else delete this.desk[n.id]; }
+  withDesk(n) { return { ...n, desk: this.desk[n.id] || null }; }
+
   upsert(raw) {
     const n = norm(raw); if (!n) return;
+    const cur = this.notes.get(n.id);
+    this.keepDesk(n);
+    const same = cur && !cur.draft && sig(cur) === sig(n);
+    // 화면이 들고 있던 내용이 다른 PC 수정보다 옛것인데 내용이 다르면 덮어쓰지 말고 알림
+    const stale = cur && !same && raw.rev !== undefined && raw.rev < (this.rev[n.id] || 0) && !this.conflicts[n.id];
     this.notes.set(n.id, n);
+    if (same) { this.save(); this.emit('change'); return; }  // 창 이동처럼 내용이 그대로면 올릴 것 없음
+    if (stale) this.conflict(n.id, cur);
     this.deleted.delete(n.id);
     this.dirty.add(n.id);
     this.ver[n.id] = (this.ver[n.id] || 0) + 1;
     this.save(); this.schedule(); this.emit('change');
   }
   remove(id) {
-    this.notes.delete(id); this.dirty.delete(id); this.deleted.add(id);
+    this.notes.delete(id); this.dirty.delete(id); this.deleted.add(id); this.forget(id);
     this.save(); this.schedule(0); this.emit('change');
+  }
+  forget(id) { delete this.base[id]; delete this.conflicts[id]; delete this.desk[id]; delete this.sent[id]; }
+
+  // ----- 다른 PC와 같은 메모를 고친 경우 -----
+  // theirs: 다른 PC 내용(삭제했으면 null). 고를 때까지 올리지 않고 두 내용을 모두 보관
+  conflict(id, theirs) {
+    const fresh = !this.conflicts[id];
+    this.conflicts[id] = { theirs: theirs ? { ...theirs, desk: null } : null };
+    this.base[id] = theirs ? sig(theirs) : null;
+    this.save();
+    if (fresh) this.emit('conflict', id);
+  }
+  // choice: 'mine' | 'theirs' | 'both'
+  resolve(id, choice) {
+    const c = this.conflicts[id], mine = this.notes.get(id); if (!c) return;
+    delete this.conflicts[id];
+    const theirs = c.theirs;
+    this.rev[id] = (this.rev[id] || 0) + 1;            // 화면들이 결과를 다시 받도록
+    if (!mine) { this.save(); return; }
+    if (choice === 'mine' || (choice === 'both' && !theirs)) {
+      if (!theirs) delete this.base[id];              // 다른 PC에서 지운 메모를 되살림
+      this.notes.set(id, { ...mine, updatedAt: Date.now() });
+      this.dirty.add(id); this.ver[id] = (this.ver[id] || 0) + 1;
+    } else {
+      this.dirty.delete(id);
+      if (theirs) this.notes.set(id, this.withDesk(theirs)); else { this.notes.delete(id); this.forget(id); }
+      if (choice === 'both') this.upsert({ ...mine, id: uid(), rev: undefined, desk: null, title: ('(겹친 수정본) ' + mine.title).trim(), updatedAt: Date.now() });
+    }
+    this.save(); this.schedule(0); this.emit('change');
+  }
+  // 서버 내용을 받아들이거나(true) 충돌로 남김
+  receive(n) {
+    const id = n.id, h = sig(n), l = this.notes.get(id);
+    if (this.deleted.has(id)) return false;
+    if (this.conflicts[id]) { if (h !== sig(l || n) && !this.mineEcho(id, h)) this.conflict(id, n); return false; }
+    if (this.dirty.has(id) && l) {
+      if (h === sig(l)) { this.base[id] = h; return false; }
+      if (this.mineEcho(id, h) || h === this.base[id]) return false;   // 아직 서버가 옛 내용 → 곧 올라감
+      if (this.base[id] === undefined && l.updatedAt >= n.updatedAt) return false;
+      if (this.base[id] !== undefined) { this.conflict(id, n); return false; }
+      this.dirty.delete(id);
+    } else if (l && h !== sig(l) && this.mineEcho(id, h)) return false;  // 내가 올린 옛 내용이 되돌아온 것
+    if (!l || h !== sig(l)) { this.rev[id] = (this.rev[id] || 0) + 1; delete this.sent[id]; }
+    this.base[id] = h;
+    this.notes.set(id, this.withDesk(n));
+    return true;
+  }
+  mineEcho(id, h) { return !!this.sent[id] && this.sent[id].includes(h); }
+  // 서버에서 지워진 메모
+  gone(id) {
+    if (this.dirty.has(id) && this.base[id] !== undefined) { this.conflict(id, null); return; }
+    if (this.dirty.has(id)) return;
+    this.notes.delete(id); this.forget(id);
   }
   async setLabels(list) {
     this.labels = [...new Set(list.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40)))];
@@ -111,13 +188,22 @@ class Store extends EventEmitter {
     if (!this.user || this.flushing) { if (this.flushing) this.schedule(); return; }
     this.flushing = true;
     try {
-      const ids = [...this.dirty].filter(id => this.notes.has(id));
+      let ids = [...this.dirty].filter(id => this.notes.has(id) && !this.conflicts[id]);
+      if (ids.length) {                       // 올리기 전에 다른 PC에서 바뀌었는지 확인
+        const cur = await this.sb.from('memo_notes').select('id,data').in('id', ids);
+        if (cur.error) throw cur.error;
+        const server = new Map(cur.data.map(r => [r.id, norm({ ...r.data, id: r.id })]));
+        for (const id of ids) { const r = server.get(id); if (r) this.receive(r); else if (this.base[id] !== undefined) this.gone(id); }
+        ids = ids.filter(id => this.dirty.has(id) && this.notes.has(id) && !this.conflicts[id]);
+      }
       if (ids.length) {
         const vers = ids.map(id => this.ver[id]);
-        const rows = ids.map(id => { const n = this.notes.get(id); return { id, user_id: this.user.id, data: n, updated_at: new Date(n.updatedAt).toISOString() }; });
+        const sigs = ids.map(id => sig(this.notes.get(id)));
+        ids.forEach((id, i) => { this.sent[id] = [...(this.sent[id] || []), sigs[i]].slice(-5); });
+        const rows = ids.map(id => { const n = this.notes.get(id); return { id, user_id: this.user.id, data: { ...n, desk: null }, updated_at: new Date(n.updatedAt).toISOString() }; });
         const { error } = await this.sb.from('memo_notes').upsert(rows, { onConflict: 'id' });
         if (error) throw error;
-        ids.forEach((id, i) => { if (this.ver[id] === vers[i]) this.dirty.delete(id); });
+        ids.forEach((id, i) => { this.base[id] = sigs[i]; if (this.ver[id] === vers[i]) this.dirty.delete(id); });
       }
       [...this.dirty].forEach(id => { if (!this.notes.has(id)) this.dirty.delete(id); });
       const del = [...this.deleted];
@@ -138,10 +224,10 @@ class Store extends EventEmitter {
   async onUser() {
     if (this.channel) { this.sb.removeChannel(this.channel); this.channel = null; this.channelOk = false; }
     if (!this.user) {
-      this.notes.clear(); this.dirty.clear(); this.deleted.clear(); this.labels = []; this.projects = []; this.cacheUid = null;
+      this.notes.clear(); this.dirty.clear(); this.deleted.clear(); this.labels = []; this.projects = []; this.cacheUid = null; this.base = {}; this.desk = {}; this.conflicts = {}; this.sent = {};
       this.save(); this.setStatus('signed-out'); this.emit('change'); return;
     }
-    if (this.cacheUid && this.cacheUid !== this.user.id) { this.notes.clear(); this.dirty.clear(); this.deleted.clear(); this.labels = []; }
+    if (this.cacheUid && this.cacheUid !== this.user.id) { this.notes.clear(); this.dirty.clear(); this.deleted.clear(); this.labels = []; this.base = {}; this.desk = {}; this.conflicts = {}; this.sent = {}; }
     this.cacheUid = this.user.id;
     this.setStatus('syncing');
     await this.pull();
@@ -165,33 +251,27 @@ class Store extends EventEmitter {
     if (error) { console.error('pull', error.message); this.setStatus('offline'); return; }
     const remote = new Map();
     for (const r of data) { const n = norm({ ...r.data, id: r.id }); if (n) remote.set(n.id, n); }
-    for (const [id, r] of remote) {
-      if (this.deleted.has(id)) continue;
-      const l = this.notes.get(id);
-      if (this.dirty.has(id) && l && l.updatedAt >= r.updatedAt) continue;
-      this.notes.set(id, r); this.dirty.delete(id);
-    }
-    for (const id of [...this.notes.keys()]) if (!remote.has(id) && !this.dirty.has(id)) this.notes.delete(id);
+    for (const r of remote.values()) this.receive(r);
+    for (const [id, n] of [...this.notes]) if (!remote.has(id) && !n.draft && !this.conflicts[id]) this.gone(id);
     const pr = await this.sb.from('memo_prefs').select('data').maybeSingle();
     if (!pr.error && pr.data && Array.isArray(pr.data.data && pr.data.data.labels)) this.labels = pr.data.data.labels.filter(x => typeof x === 'string');
     this.purgeOld();
     this.save(); this.emit('change');
     await this.flush();
     if (this.channelOk) this.setStatus('synced');
+    Object.keys(this.conflicts).forEach(id => this.emit('conflict', id));  // 고르기 전에 앱을 껐던 것은 다시 물음
   }
 
   onRemote(p) {
     if (p.eventType === 'DELETE') {
       const id = p.old && p.old.id;
-      if (id && !this.dirty.has(id)) { this.notes.delete(id); this.save(); this.emit('change'); }
+      if (id && this.notes.has(id)) { this.gone(id); this.save(); this.emit('change'); }
       return;
     }
     const d = p.new && p.new.data;
     if (!d || typeof d !== 'object') { clearTimeout(this.pullT); this.pullT = setTimeout(() => this.pull(), 1000); return; } // 큰 메모는 알림에 내용이 빠질 수 있어 통째로 다시 받음
     const n = norm({ ...d, id: p.new.id });
-    if (!n || this.dirty.has(n.id) || this.deleted.has(n.id)) return;
-    const l = this.notes.get(n.id);
-    if (!l || n.updatedAt >= l.updatedAt) { this.notes.set(n.id, n); this.save(); this.emit('change'); }
+    if (n && this.receive(n)) { this.save(); this.emit('change'); }
   }
 
   // sidpms 프로젝트 목록 (프로젝트 연결용)
@@ -223,3 +303,4 @@ class Store extends EventEmitter {
 }
 
 module.exports = Store;
+module.exports.sig = sig;
